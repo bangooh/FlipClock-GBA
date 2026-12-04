@@ -1,4 +1,4 @@
-/* Headless emulator test: runs flipclock.gba in libmgba with RTC enabled,
+/* Headless emulator test: runs FlipClock-GBA.gba in libmgba with RTC enabled,
  * presses keys on a script and dumps frames as PPM. */
 #include <mgba/core/core.h>
 #include <mgba/core/config.h>

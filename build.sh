@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build flipclock.gba (needs arm-none-eabi-gcc + newlib, python3 + Pillow, gbafix)
+# Build FlipClock-GBA.gba (needs arm-none-eabi-gcc + newlib, python3 + Pillow, gbafix)
 set -e
 cd "$(dirname "$0")"
 GBAFIX=${GBAFIX:-gbafix}
@@ -16,6 +16,6 @@ for f in main render screens astro tide globe ui libc_min; do
 done
 arm-none-eabi-gcc -mthumb-interwork -nostartfiles -T gba.ld -Wl,--gc-sections \
     build/crt0.o $OBJS -lm -lc -lgcc -o build/flipclock.elf -Wl,-Map,build/flipclock.map
-arm-none-eabi-objcopy -O binary build/flipclock.elf flipclock.gba
-$GBAFIX flipclock.gba -tFLIPCLOCK -cBFCK -m01 -r0
-ls -l flipclock.gba
+arm-none-eabi-objcopy -O binary build/flipclock.elf FlipClock-GBA.gba
+$GBAFIX FlipClock-GBA.gba -tFLIPCLOCK -cBFCK -m01 -r0
+ls -l FlipClock-GBA.gba

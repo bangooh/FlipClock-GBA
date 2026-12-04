@@ -335,14 +335,14 @@ def main(out_dir):
     tN = dt.datetime(2026, 12, 3, 6, 3, tzinfo=utc)        # 23:03 in Calgary: night, aurora
     CAL = (51.05, -114.07)
     jobs = [
-        ("00_current", KL, tA, (), "현재 롬", "쿠알라룸푸르 16:40 · 지금 롬의 지구 화면"),
-        ("01_clouds", KL, tA, ("clouds",), "1. 기후 평균 구름", "적도 구름대·중위도 폭풍대·아열대 맑음, 바람 방향으로 천천히 흐름"),
-        ("02_glint", KL, tA, ("glint",), "2. 바다의 햇빛 반사", "태양이 바다에 비치는 지점(인도양)에 반짝임"),
-        ("03_twilight", KL, tA, ("twilight",), "3. 황혼 띠", "낮·밤 경계와 대기 테두리에 노을빛"),
-        ("04_season", CAL, tC, ("snow",), "4. 계절 반영 (12월)", "캘거리 13:00 · 캐나다·시베리아 적설, 북극 해빙"),
-        ("05_aurora", CAL, tN, ("aurora",), "5. 오로라", "캘거리 23:03 · 밤 쪽 극지방 평균 오로라 고리"),
-        ("06_sky", KL, tA, ("sky",), "6. 실제 별·은하수·달", "실제 방향의 밝은 별, 은하수 띠, 실제 위치·위상의 달(확대 표시)"),
-        ("08_combo", KL, tA, ("clouds", "glint", "twilight", "sky"), "추천 조합 1+2+3(+6)", "구름 + 반사광 + 노을 + 하늘"),
+        ("00_current", KL, tA, (), "Current ROM", "Kuala Lumpur, 16:40: the current ROM’s Globe view"),
+        ("01_clouds", KL, tA, ("clouds",), "1. Climate-average clouds", "Equatorial cloud bands, mid-latitude storms, and clear subtropics; clouds drift with the wind."),
+        ("02_glint", KL, tA, ("glint",), "2. Ocean sun glint", "Sunlight glints off the Indian Ocean."),
+        ("03_twilight", KL, tA, ("twilight",), "3. Twilight band", "Sunset warms the day/night boundary and the atmospheric rim."),
+        ("04_season", CAL, tC, ("snow",), "4. Seasonal detail (December)", "Calgary, 13:00: snow in Canada and Siberia, with Arctic sea ice."),
+        ("05_aurora", CAL, tN, ("aurora",), "5. Aurora", "Calgary, 23:03: a representative auroral oval on the night side."),
+        ("06_sky", KL, tA, ("sky",), "6. Stars, Milky Way, and Moon", "Bright stars, the Milky Way, and the Moon at its computed position and phase."),
+        ("08_combo", KL, tA, ("clouds", "glint", "twilight", "sky"), "Suggested mix: 1 + 2 + 3 (+6)", "Clouds + sun glint + twilight + sky"),
     ]
     for name, (la, lo), t, fx, title, sub in jobs:
         print("render", name)
@@ -368,8 +368,8 @@ def main(out_dir):
     d = ImageDraw.Draw(strip)
     f1 = ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 22)
     f2 = ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 15)
-    d.text((14, 6), "7. 도시 전환 회전 애니메이션", font=f1, fill=(255, 170, 60))
-    d.text((14, 34), "쿠알라룸푸르 → 서울, 6프레임 (실제로는 약 0.5초 동안 재생)", font=f2, fill=(170, 170, 180))
+    d.text((14, 6), "7. Globe rotation between cities", font=f1, fill=(255, 170, 60))
+    d.text((14, 34), "Kuala Lumpur to Seoul: six preview frames (about 0.5 seconds in motion)", font=f2, fill=(170, 170, 180))
     strip.save(f"{out_dir}/07_rotation.png")
     frames_gif = [fr.resize((312, 320)) for fr in frames] + [frames[-1]] * 4
     frames_gif[0].save(f"{out_dir}/07_rotation.gif", save_all=True, append_images=frames_gif[1:], duration=90, loop=0)
