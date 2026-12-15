@@ -40,7 +40,7 @@ int main(int argc, char **argv)
         core->setKeys(core, k);
         core->runFrame(core);
     }
-    printf("SRAM:"); for (int i = 0; i < 8; i++) printf(" %02x", core->busRead8(core, 0x0E000000 + i)); printf("\n");
+    printf("Save bank 0:"); for (int i = 0; i < 8; i++) printf(" %02x", core->busRead8(core, 0x0E000000 + i)); printf("\n");
     dump(argv[4]);
     core->deinit(core);
     return 0;

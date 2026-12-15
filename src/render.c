@@ -691,7 +691,7 @@ void draw_info(u8 *page, const InfoState *st)
         rtxt = "SET TIME";
         rramp = RAMP_ACCENT;
     } else if (!st->has_rtc && (st->dt.second & 1)) {
-        rtxt = "NO RTC";
+        rtxt = "LOCAL";
         rramp = RAMP_TEXT;
     }
     {   /* a long name scrolls in the room left by the date */

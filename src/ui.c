@@ -1,6 +1,9 @@
 /* Menu, saved-city list, city search with an on-screen keyboard, alarm / timer
  * settings and the ring timer. Everything is drawn into scr, then copied. */
 #include "app.h"
+#ifdef FLIPCLOCK_FLASH1M
+#include "flash1m.h"
+#endif
 #include "cos_table.h"
 
 extern u8 scr[SCREEN_W * SCREEN_H];
@@ -89,7 +92,7 @@ static void fmt_utc(char *p, int off)
 
 /* ------------------------------------------------------------------ menu */
 
-void ui_draw_menu(u8 *page, const Settings *s, int sel)
+void ui_draw_menu(u8 *page, const Settings *s, int sel, const char *rtc_note)
 {
     static const char *const label[MI_COUNT] = {"CITIES", "SET TIME AND DATE", "TIME FORMAT",
                                                 "HOME TIME ZONE", "DAYLIGHT SAVING",
@@ -117,8 +120,18 @@ void ui_draw_menu(u8 *page, const Settings *s, int sel)
     }
     /* version: a row under the options that the cursor skips */
     text(20, 23 + MI_COUNT * 15, "VERSION", RAMP_HINT);
-    text_r(232, 23 + MI_COUNT * 15, "1.0.0", RAMP_HINT);
-    text_c(146, "A SELECT   B BACK", RAMP_HINT);
+#ifdef FLIPCLOCK_FLASH1M
+    text_r(232, 23 + MI_COUNT * 15, "1.0.1", RAMP_HINT);
+    if (fc_status != FC_OK) {
+        const char *failure = fc_status == FC_FOREIGN ? "SAVE AREA IN USE" :
+            fc_status == FC_NO_CHIP ? "FLASH 1M NOT FOUND" : "SAVE FAILED";
+        text_c(146, failure, RAMP_ACCENT);
+    } else
+#else
+    text_r(232, 23 + MI_COUNT * 15, "1.0.1", RAMP_HINT);
+#endif
+    if (rtc_note) text_c(146, rtc_note, RAMP_ACCENT);
+    else text_c(146, "A SELECT   B BACK", RAMP_HINT);
     /* credit, small and dimmer than the hints */
     {
         const char *cr = "BANGOO 2026";

@@ -5,3 +5,4 @@ __pycache__/
 *.sav
 *.elf
 *.map
+tests/mgba/run

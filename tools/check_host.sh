@@ -10,3 +10,7 @@ for t in resume_host_test other_scroll_host_test globe_scroll_test; do
         -Wl,--gc-sections -Isrc "tools/$t.c" $sources -lm -o "$out/$t"
     "$out/$t"
 done
+for t in rtc_bus clock_sync journal; do
+    "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Itests "tests/$t.c" -o "$out/$t"
+    "$out/$t"
+done

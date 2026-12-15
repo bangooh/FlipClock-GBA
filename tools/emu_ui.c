@@ -38,7 +38,7 @@ int main(int argc, char **argv)
     mCoreLoadFile(core, argv[1]);
     struct GBACartridgeOverride ov = {0};
     memcpy(ov.id, "BFCK", 4);
-    ov.savetype = SAVEDATA_SRAM; ov.hardware = HW_RTC; ov.idleLoop = IDLE_LOOP_NONE;
+    ov.savetype = SAVEDATA_FLASH1M; ov.hardware = HW_RTC; ov.idleLoop = IDLE_LOOP_NONE;
     GBAOverrideApply(core->board, &ov);
     mCoreLoadSaveFile(core, argv[2], false);
     core->reset(core);

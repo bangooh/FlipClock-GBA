@@ -12,8 +12,8 @@ typedef struct {
     int mode12;
     int n, cur;                /* saved cities: count, the one shown */
     short list[MAX_SAVED];     /* indices into cities[] */
-    int home;                  /* city whose standard time the RTC keeps */
-    int rtc_off;               /* minutes: zone of the RTC's wall time */
+    int home;                  /* city for home time and the daily alarm */
+    int rtc_off;               /* minutes: standard zone of the corrected RTC reading */
     int view;
     int dst_off, clouds, aurora;
     int alarm_on, alarm_h, alarm_m;
@@ -34,7 +34,7 @@ int kb_row_len(int r);
 #define SEARCH_MAX 700
 int ui_search(const char *q, short *out, int max);
 
-void ui_draw_menu(u8 *page, const Settings *s, int sel);
+void ui_draw_menu(u8 *page, const Settings *s, int sel, const char *rtc_note);
 void ui_draw_cities(u8 *page, const Settings *s, int sel, int popup, int psel, int moving, s32 utc);
 void ui_draw_search(u8 *page, const Settings *s, const char *q, const short *res, int nres,
                     int rsel, int rtop, int focus, int kr, int kc, const char *msg, int home);

@@ -10,6 +10,8 @@ MEMORY {
 SECTIONS {
     .text : {
         KEEP(*(.crt0))
+        KEEP(*(.saveid))
+        KEEP(*(.rodata.credits))
         *(.text .text.*)
         *(.rodata .rodata.*)
         *(.glue_7 .glue_7t .vfp11_veneer .v4_bx)
@@ -23,6 +25,12 @@ SECTIONS {
         __iwram_end = .;
     } > iwram AT > rom
     __iwram_lma = LOADADDR(.iwram);
+
+    .clockram (NOLOAD) : {
+        *(.clockram)
+        . = ALIGN(4);
+        __clockram_end = .;
+    } > iwram
 
     .data : {
         __data_start = .;
@@ -40,5 +48,6 @@ SECTIONS {
         __bss_end = .;
     } > ewram
 
+    ASSERT(__clockram_end <= 0x03006000, "Reserve IWRAM stack space")
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) *(.ARM.attributes) }
 }

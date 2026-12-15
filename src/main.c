@@ -19,7 +19,15 @@ typedef volatile uint8_t vu8;
 #define PAL_BG_MEM    ((u16 *)0x05000000)
 #define VRAM_PAGE0    ((u8 *)0x06000000)
 #define VRAM_PAGE1    ((u8 *)0x0600A000)
+#ifdef FLIPCLOCK_FLASH1M
+#include "flash1m.h"
+#define SRAM fc_image
+static int save_pending;
+#define MARK_SAVE() (save_pending = 1)
+#else
 #define SRAM          ((vu8 *)0x0E000000)
+#define MARK_SAVE() ((void)0)
+#endif
 
 #define KEY_A      0x0001
 #define KEY_B      0x0002
@@ -32,8 +40,10 @@ typedef volatile uint8_t vu8;
 #define KEY_R      0x0100
 #define KEY_L      0x0200
 
+#ifndef FLIPCLOCK_FLASH1M
 /* tell flash-cart loaders this ROM uses SRAM saves (settings, cities, alarm) */
 __attribute__((used, aligned(4))) const char sram_tag[] = "SRAM_V113";
+#endif
 
 /* data credits, carried in the ROM as the licences ask */
 __attribute__((used)) const char credits[] =
@@ -58,159 +68,8 @@ static inline void vblank_wait(void)
 
 /* ------------------------------------------------------------------- RTC */
 
-#define GPIO_DATA (*(vu16 *)0x080000C4)
-#define GPIO_DIR  (*(vu16 *)0x080000C6)
-#define GPIO_CTRL (*(vu16 *)0x080000C8)
-
-#define SCK 1
-#define SIO 2
-#define CS  4
-
-#define CMD_RESET    0x60
-#define CMD_STATUS   0x62
-#define CMD_DATETIME 0x64
-#define RTC_WR 0
-#define RTC_RD 1
-
-#define STATUS_24H   0x40
-#define STATUS_POWER 0x80
-
-static void rtc_begin(void)
-{
-    GPIO_DATA = SCK;
-    GPIO_DATA = SCK | CS;
-    GPIO_DIR = SCK | SIO | CS;
-}
-
-static void rtc_end(void)
-{
-    GPIO_DATA = SCK;
-    GPIO_DATA = SCK;
-}
-
-static void rtc_send_bit(int bit)
-{
-    u16 v = (u16)((bit << 1) | CS);
-    GPIO_DATA = v;
-    GPIO_DATA = v;
-    GPIO_DATA = v;
-    GPIO_DATA = v | SCK;
-}
-
-static void rtc_cmd(u8 cmd) /* MSB first */
-{
-    for (int i = 7; i >= 0; i--)
-        rtc_send_bit((cmd >> i) & 1);
-}
-
-static void rtc_write(u8 v) /* LSB first */
-{
-    for (int i = 0; i < 8; i++)
-        rtc_send_bit((v >> i) & 1);
-}
-
-static u8 rtc_read(void) /* LSB first */
-{
-    u8 v = 0;
-    for (int i = 0; i < 8; i++) {
-        GPIO_DATA = CS;
-        GPIO_DATA = CS;
-        GPIO_DATA = CS;
-        GPIO_DATA = CS;
-        GPIO_DATA = CS | SCK;
-        v = (u8)((v >> 1) | (((GPIO_DATA & SIO) >> 1) << 7));
-    }
-    return v;
-}
-
-static u8 rtc_get_status(void)
-{
-    rtc_begin();
-    rtc_cmd(CMD_STATUS | RTC_RD);
-    GPIO_DIR = SCK | CS;
-    u8 s = rtc_read();
-    rtc_end();
-    return s;
-}
-
-static void rtc_set_status(u8 s)
-{
-    rtc_begin();
-    rtc_cmd(CMD_STATUS | RTC_WR);
-    rtc_write(s);
-    rtc_end();
-}
-
-static void rtc_reset(void)
-{
-    rtc_begin();
-    rtc_cmd(CMD_RESET | RTC_WR);
-    rtc_end();
-}
-
-static int bcd2bin(u8 b) { return (b >> 4) * 10 + (b & 15); }
-static u8 bin2bcd(int v) { return (u8)(((v / 10) << 4) | (v % 10)); }
-
-static int valid_dt(const DateTime *d)
-{
-    return d->month >= 1 && d->month <= 12 && d->day >= 1 &&
-           d->day <= days_in_month(d->year, d->month) && d->hour < 24 &&
-           d->minute < 60 && d->second < 60;
-}
-
-static int rtc_get(DateTime *d)
-{
-#ifdef FLIPCLOCK_HOST_TEST
-    extern int host_rtc_read(DateTime *);
-    return host_rtc_read(d);
-#else
-    u8 b[7];
-    rtc_begin();
-    rtc_cmd(CMD_DATETIME | RTC_RD);
-    GPIO_DIR = SCK | CS;
-    for (int i = 0; i < 7; i++)
-        b[i] = rtc_read();
-    rtc_end();
-    for (int i = 0; i < 7; i++)
-        if ((b[i] & 0x0F) > 9)
-            return 0;
-    d->year = 2000 + bcd2bin(b[0]);
-    d->month = bcd2bin(b[1] & 0x1F);
-    d->day = bcd2bin(b[2] & 0x3F);
-    d->hour = bcd2bin(b[4] & 0x3F);
-    d->minute = bcd2bin(b[5] & 0x7F);
-    d->second = bcd2bin(b[6] & 0x7F);
-    return valid_dt(d);
-#endif
-}
-
-static void rtc_set(const DateTime *d)
-{
-    rtc_begin();
-    rtc_cmd(CMD_DATETIME | RTC_WR);
-    rtc_write(bin2bcd(d->year % 100));
-    rtc_write(bin2bcd(d->month));
-    rtc_write(bin2bcd(d->day));
-    rtc_write((u8)weekday(d->year, d->month, d->day));
-    rtc_write(bin2bcd(d->hour));
-    rtc_write(bin2bcd(d->minute));
-    rtc_write(bin2bcd(d->second));
-    rtc_end();
-}
-
-static int rtc_init(void)
-{
-    GPIO_CTRL = 1;
-    u8 s = rtc_get_status();
-    if (s & STATUS_POWER) {
-        rtc_reset();
-        rtc_set_status(STATUS_24H);
-    } else if (!(s & STATUS_24H)) {
-        rtc_set_status(STATUS_24H);
-    }
-    DateTime d;
-    return rtc_get(&d);
-}
+#include "rtc_bus.h"
+#include "clock_sync.h"
 
 /* --------------------------------------------------------- settings (SRAM) */
 
@@ -230,10 +89,22 @@ enum { S_MAGIC = 0, S_MODE12 = 1, S_FLAGS = 2, S_RTCOFF = 3, S_VIEW = 5, S_N = 6
        /* countdown timer: running (end as RTC time) or paused (seconds left) */
        S_T_MAGIC = 55, S_T_STATE = 56, S_T_TOTAL = 57, S_T_VAL = 61,
        S_LAST = 65,
+       /* R3. These 12 bytes were unused in R1/R2. Covered by the record CRC. */
+       S_CAL_TAG = 68, S_CAL_RAW = 72, S_CAL_WALL = 76,
        S_SPL_MAGIC = 99, S_SPLITS = 100,
        /* Optional extension, after the 99 legacy split slots. */
        S_SW_RTC_MAGIC = 496, S_SW_RTC = 498,
        S_T_RTC_MAGIC = 500, S_T_RTC = 502, S_T_LEFT = 504 };     /* every split, 4 bytes each */
+#ifdef FLIPCLOCK_FLASH1M
+_Static_assert(S_T_LEFT + 4 <= FC_IMAGE_BYTES, "Flash payload too small");
+#endif
+static void remember_screen(u8 last)
+{
+    SRAM[S_LAST] = last;
+    MARK_SAVE();
+}
+#define CAL_TAG 0x334c4143u          /* CAL3 */
+_Static_assert(S_LAST < S_CAL_TAG && S_CAL_WALL + 4 <= S_SPL_MAGIC, "calibration overlap");
 #define SPL_MAGIC 0x5D
 #define SW_SPLITS 99                           /* the screen to power on into */
 enum { LAST_CLOCK = 0xC0, LAST_TIMER, LAST_SW };
@@ -386,6 +257,7 @@ static void settings_save(const Settings *s)
     SRAM[S_TB] = (u8)s->t_b;
     SRAM[S_PAGE] = (u8)s->info_page;
     SRAM[S_MAGIC] = SRAM_MAGIC_V7;
+    MARK_SAVE();
 }
 
 static u32 sram32(int a) { return (u32)sram16(a) | ((u32)sram16(a + 2) << 16); }
@@ -414,6 +286,54 @@ static u32 now_cs(void)
     return sec * 100u + (u32)(u16)(t2 - (65536 - 16384)) * 100u / 16384u;
 }
 
+/* A plain R2 record has no CAL3 extension. No writes on load. */
+static ClockCalibration calibration_load(void)
+{
+    if (SRAM[S_MAGIC] == SRAM_MAGIC_V7 && sram32(S_CAL_TAG) == CAL_TAG)
+        return (ClockCalibration){(s32)sram32(S_CAL_RAW), (s32)sram32(S_CAL_WALL)};
+    return (ClockCalibration){0, 0};
+}
+
+static void calibration_store(ClockCalibration cal)
+{
+    int active = clock_calibrated(cal);
+    sram32_set(S_CAL_RAW, active ? (u32)cal.raw : UINT32_MAX);
+    sram32_set(S_CAL_WALL, active ? (u32)cal.wall : UINT32_MAX);
+    sram32_set(S_CAL_TAG, active ? CAL_TAG : UINT32_MAX);
+    MARK_SAVE();
+}
+
+/* The status row is rendered after fc_sync(), with any Flash error taking
+ * precedence. A failed read preserves the previous persistent reference. */
+static void clock_save(ClockSync *sync, Settings *cfg, s32 utc)
+{
+    int offset = cities[cfg->home].std_off;
+    s32 wall = utc + offset * 60;
+    DateTime w;
+    secs_to_dt(wall, &w);
+    ClockCalibration cal = {0, 0};
+    if (!rtc_set_verified(&w) && !clock_reference(wall, &cal)) {
+        clock_anchor(sync, utc, now_cs(), CLOCK_WRITE_ERROR);
+        return;
+    }
+    cfg->rtc_off = offset;
+    calibration_store(cal);  /* also clears the old trim on verified direct write */
+    clock_anchor(sync, utc, now_cs(), CLOCK_SYNC);
+    sync->cal = cal;
+    sync->saved = 1;
+}
+
+static void change_home(ClockSync *sync, Settings *cfg, int city, s32 utc)
+{
+    cfg->home = city;
+    /* On a read-only device keep using the original fixed reference zone.
+     * City display and alarms derive their own offsets from the same UTC. */
+    if (sync->state == CLOCK_SYNC && !clock_calibrated(sync->cal) &&
+        cfg->rtc_off != cities[city].std_off)
+        clock_save(sync, cfg, utc);
+    settings_save(cfg);
+}
+
 static u32 sw_elapsed(void)
 {
     if (sw_state != SW_RUN) return sw_base;
@@ -432,6 +352,7 @@ static void sw_save_split(void)
     sram32_set(S_SW_SPLIT, sw_split);
     SRAM[S_SPL_MAGIC] = SPL_MAGIC;
     SRAM[S_SW_NSPLIT] = (u8)sw_nsplit;
+    MARK_SAVE();
 }
 static void sw_save(int rtc_ok)
 {
@@ -488,6 +409,7 @@ static void t_save(int state, int total, int left, s32 utc, int rtc_ok)
     sram16_set(S_T_RTC_MAGIC, T_RTC_MAGIC);
     SRAM[S_T_STATE] = (u8)state;
     SRAM[S_T_MAGIC] = T_MAGIC;
+    MARK_SAVE();
 }
 
 static int t_load(s32 utc, int rtc_ok, int *total, int *left)
@@ -526,7 +448,7 @@ static void sw_start(const Settings *cfg, s32 utc, int rtc_ok)
     sw_start_utc = utc;
     sw_state = SW_RUN;
     sw_save(rtc_ok);
-    SRAM[S_LAST] = LAST_SW;
+    remember_screen(LAST_SW);
 }
 
 static void sw_reset(void)
@@ -773,9 +695,13 @@ enum { PAGE_UNKNOWN, PAGE_CLOCK, PAGE_OTHER, PAGE_MAP, PAGE_GLOBE, PAGE_TIMER };
 int main(void)
 {
     REG_WAITCNT = 0x4317;
+#ifdef FLIPCLOCK_FLASH1M
+    fc_open();
+#else
     /* reference the save-type tag so --gc-sections keeps it in the ROM;
        flash carts scan for it to give the game a battery/SD-backed SRAM save */
     (void)*(volatile const char *)sram_tag;
+#endif
     REG_DISPCNT = 0x0080; /* forced blank while setting up */
 
     init_palette(PAL_BG_MEM);
@@ -792,20 +718,18 @@ int main(void)
     globe_set_options(cfg.clouds, cfg.aurora);
     sound_init();
 
-    int has_rtc = rtc_init();
-    s32 utc;
-    {
-        DateTime d = {2026, 1, 1, 0, 0, 0};
-        DateTime actual;
-        if (has_rtc && rtc_get(&actual)) d = actual;
-        else has_rtc = 0;
-        utc = dt_to_secs(&d) - cfg.rtc_off * 60;
-    }
-    int rtc_ok = has_rtc;
+    ClockCalibration cal = calibration_load();
+    DateTime initial = {2026, 1, 1, 0, 0, 0};
+    int found = rtc_init(&initial);
+    s32 raw = dt_to_secs(&initial);
+    s32 utc = raw - cfg.rtc_off * 60;
+    int rtc_ok = found && clock_convert(cal, raw, cfg.rtc_off, &utc);
     timers_start();
-    u16 last_tick = REG_TM3CNT_L;
-    mono_tick = last_tick;
+    mono_tick = REG_TM3CNT_L;
     mono = 0;
+    ClockSync sync;
+    clock_anchor(&sync, utc, now_cs(), rtc_ok ? CLOCK_SYNC : found ? CLOCK_RESET : CLOCK_MISSING);
+    sync.cal = cal; /* keep the reference for delayed RTC detection too */
     sw_load(utc, rtc_ok);
     int sw_popup = 0;                   /* 1 = reset?  2 = close? */
 
@@ -850,7 +774,7 @@ int main(void)
     int hint_timer = 60 * 10, rep_ud = 0, rep_lr = 0;
     u16 keys_prev = 0;
     int frame_count = 0;
-    int last_second = -1;
+    int last_second = -1, last_minute = -1;
     int dirty = 1, pending_flip = 0, first = 1;
     int page_kind[2] = {PAGE_UNKNOWN, PAGE_UNKNOWN};
     int pal_state = PAGE_MAP;
@@ -910,18 +834,8 @@ int main(void)
             mono += (u16)(t - mono_tick);
             mono_tick = t;
         }
-        if (has_rtc) {
-            if ((frame_count & 3) == 0) {
-                DateTime d;
-                rtc_ok = rtc_get(&d);
-                if (rtc_ok)
-                    utc = dt_to_secs(&d) - cfg.rtc_off * 60;
-            }
-        } else {
-            u16 t = REG_TM3CNT_L;
-            utc += (u16)(t - last_tick);
-            last_tick = t;
-        }
+        clock_poll(&sync, &utc, cfg.rtc_off, now_cs());
+        rtc_ok = sync.state == CLOCK_SYNC;
 
         /* ---- input */
         REG_IME = 0;                     /* keys seen here aren't counted again by the interrupt */
@@ -1038,13 +952,9 @@ int main(void)
                 s32 guess = dt_to_secs(&edit) - c->std_off * 60;
                 int off = city_offset(c, guess);
                 utc = dt_to_secs(&edit) - off * 60;
-                if (has_rtc) {
-                    DateTime w;
-                    secs_to_dt(utc + cfg.rtc_off * 60, &w);
-                    rtc_set(&w);
-                }
+                clock_save(&sync, &cfg, utc);
+                rtc_ok = sync.state == CLOCK_SYNC;
                 settings_save(&cfg);
-                last_tick = REG_TM3CNT_L;
                 mode = set_from_menu ? MODE_MENU : MODE_NORMAL;
             } else if (pressed & KEY_B) {
                 mode = set_from_menu ? MODE_MENU : MODE_NORMAL;
@@ -1055,15 +965,7 @@ int main(void)
             if (dz) sel = city_zone_step(sel, dz);
             if (dc) sel = city_in_zone_step(sel, dc);
             if (pressed & KEY_A) {
-                /* the RTC keeps the home zone's standard time: rewrite it for the new zone */
-                cfg.home = sel;
-                cfg.rtc_off = cities[sel].std_off;
-                if (has_rtc) {
-                    DateTime w;
-                    secs_to_dt(utc + cfg.rtc_off * 60, &w);
-                    rtc_set(&w);
-                }
-                settings_save(&cfg);
+                change_home(&sync, &cfg, sel, utc);
                 mode = MODE_MENU;
             } else if (pressed & KEY_B) {
                 mode = MODE_MENU;
@@ -1106,7 +1008,7 @@ int main(void)
                 }
                 settings_save(&cfg);
             }
-            if (pressed & (KEY_B | KEY_START)) mode = MODE_NORMAL;
+            if (pressed & (KEY_B | KEY_START)) { mode = MODE_NORMAL; sync.saved = 0; }
         } else if (mode == MODE_CITIES) {
             int rows = cfg.n + (cfg.n < MAX_SAVED);
             int d = repeat_dir(pressed, keys, KEY_UP, KEY_DOWN, &rep_ud);
@@ -1182,16 +1084,7 @@ int main(void)
                 if (rsel < rtop) rtop = rsel;
                 if (rsel >= rtop + 3) rtop = rsel - 2;
                 if ((pressed & KEY_A) && nres > 0 && search_home) {
-                    /* the RTC keeps the home zone's standard time: rewrite it for the new zone */
-                    int c = results[rsel];
-                    cfg.home = c;
-                    cfg.rtc_off = cities[c].std_off;
-                    if (has_rtc) {
-                        DateTime w;
-                        secs_to_dt(utc + cfg.rtc_off * 60, &w);
-                        rtc_set(&w);
-                    }
-                    settings_save(&cfg);
+                    change_home(&sync, &cfg, results[rsel], utc);
                     mode = MODE_MENU;
                 } else if ((pressed & KEY_A) && nres > 0) {
                     int c = results[rsel], dup = 0;
@@ -1277,7 +1170,7 @@ int main(void)
             }
             if (go >= 0) {
                 e_field = 3;
-                SRAM[S_LAST] = go == 3 ? LAST_SW : LAST_CLOCK;
+                remember_screen(go == 3 ? LAST_SW : LAST_CLOCK);
                 if (go == 0) mode = MODE_NORMAL;
                 else if (go == 1) { mode = MODE_ALARMSET; e_a = cfg.alarm_h; e_b = cfg.alarm_m; e_on = 1; }
                 else if (go == 2) { mode = MODE_TIMERSET; e_a = cfg.t_a; e_b = cfg.t_b; }
@@ -1312,7 +1205,7 @@ int main(void)
                     t_end = mono + (u32)t_total;
                     t_paused = t_done = 0;
                     t_save(TS_RUN, t_total, t_total, utc, rtc_ok);
-                    SRAM[S_LAST] = LAST_TIMER;
+                    remember_screen(LAST_TIMER);
                 }
             } else if (al && (pressed & KEY_START)) {
                 e_on ^= 1;                          /* ON / OFF, kept with A */
@@ -1334,10 +1227,10 @@ int main(void)
                 } else if (pressed & KEY_B) {
                     mode = MODE_NORMAL;
                     t_save(TS_OFF, 0, 0, utc, rtc_ok);
-                    SRAM[S_LAST] = LAST_CLOCK;
+                    remember_screen(LAST_CLOCK);
                 }
             } else if (t_confirm) {               /* "STOP TIMER?" */
-                if (pressed & KEY_A) { t_confirm = 0; mode = MODE_NORMAL; t_save(TS_OFF, 0, 0, utc, rtc_ok); SRAM[S_LAST] = LAST_CLOCK; }
+                if (pressed & KEY_A) { t_confirm = 0; mode = MODE_NORMAL; t_save(TS_OFF, 0, 0, utc, rtc_ok); remember_screen(LAST_CLOCK); }
                 else if (pressed & KEY_B) t_confirm = 0;
             } else {
                 if (pressed & KEY_A) {
@@ -1351,7 +1244,7 @@ int main(void)
             if (sw_popup) {
                 if (pressed & KEY_A) {
                     if (sw_popup == 1) sw_reset();
-                    else { mode = MODE_NORMAL; SRAM[S_LAST] = LAST_CLOCK; }
+                    else { mode = MODE_NORMAL; remember_screen(LAST_CLOCK); }
                     sw_popup = 0;
                 } else if (pressed & KEY_B) {
                     sw_popup = 0;
@@ -1380,6 +1273,13 @@ int main(void)
             if (sw_state == SW_RUN) dirty = 1;
         }
 
+#ifdef FLIPCLOCK_FLASH1M
+        /* Group settings, timer and resume-screen changes from the same action. */
+        if (save_pending) {
+            save_pending = 0;
+            fc_sync();
+        }
+#endif
         /* ---- a view change shows the tabs first, before any slow work for the new view */
         if (trans && !trans_drawn && !pending_flip && mode == MODE_NORMAL) {
             int bp = (REG_DISPCNT & 0x0010) ? 0 : 1;
@@ -1415,12 +1315,13 @@ int main(void)
             g_utc_now = utc;
         }
         const DateTime *shown = mode == MODE_SET ? &edit : &ai.local;
-        if (shown->second != last_second) {
+        if (shown->second != last_second || shown->minute != last_minute) {
             last_second = shown->second;
             /* the Earth and moon views only change once a minute (they show HH:MM) */
             if (!(mode == MODE_NORMAL && (cfg.view == VIEW_GLOBE || cfg.view == VIEW_ASTRO) && !ringing) ||
-                shown->second == 0)
+                shown->minute != last_minute)
                 dirty = 1;
+            last_minute = shown->minute;
         }
 
         int timer_flip = mode == MODE_TIMER && cfg.timer_style == 1;
@@ -1570,7 +1471,7 @@ int main(void)
 
             if (view == -1) {
                 switch (mode) {
-                case MODE_MENU: ui_draw_menu(back, &cfg, menu_sel); break;
+                case MODE_MENU: ui_draw_menu(back, &cfg, menu_sel, clock_message(&sync)); break;
                 case MODE_CITIES: ui_draw_cities(back, &cfg, list_sel, popup, psel, moving, utc); break;
                 case MODE_SEARCH:
                     ui_draw_search(back, &cfg, query, results, nres, rsel, rtop, focus, kr, kc, msg, search_home);
@@ -1633,7 +1534,7 @@ int main(void)
                 InfoState st;
                 st.dt = *shown;
                 st.weekday = weekday(shown->year, shown->month, shown->day);
-                st.has_rtc = has_rtc;
+                st.has_rtc = sync.state == CLOCK_SYNC;
                 st.set_mode = mode == MODE_SET;
                 st.set_field = field;
                 st.show_hint = hint_timer > 0 && mode == MODE_NORMAL ? 1 + ((hint_timer / 150) & 1) : 0;

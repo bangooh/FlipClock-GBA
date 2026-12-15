@@ -62,6 +62,6 @@ int main(void) {
 
     init_palette(pal); clear_page(page);
     Settings cfg={.n=1,.cur=0,.home=home,.rtc_off=540}; cfg.list[0]=(short)home;
-    ui_draw_menu(page,&cfg,MI_HOME); save("options.ppm");
+    ui_draw_menu(page,&cfg,MI_HOME,0); save("options.ppm");
     return 0;
 }

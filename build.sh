@@ -1,21 +1,28 @@
 #!/bin/sh
-# Build FlipClock-GBA.gba (needs arm-none-eabi-gcc + newlib, python3 + Pillow, gbafix)
-set -e
+# Build the release using the generated headers checked into src/.
+set -eu
 cd "$(dirname "$0")"
-GBAFIX=${GBAFIX:-gbafix}
-CFLAGS="$EXTRA -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb -mthumb-interwork -O2 -Wall -Wextra \
- -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections"
-mkdir -p build
-python3 tools/gen_font.py src/font_data.h
-[ -f src/map_data.h ] || python3 tools/gen_map.py data/ne_50m_land.geojson src/map_data.h
-OBJS=""
-arm-none-eabi-gcc $CFLAGS -c src/crt0.s -o build/crt0.o
-for f in main render screens astro tide globe ui libc_min; do
-    arm-none-eabi-gcc $CFLAGS -c src/$f.c -o build/$f.o
-    OBJS="$OBJS build/$f.o"
+if ! command -v arm-none-eabi-gcc >/dev/null; then
+    for d in /Applications/ArmGNUToolchain/*/arm-none-eabi/bin; do
+        if [ -x "$d/arm-none-eabi-gcc" ]; then PATH="$d:$PATH"; fi
+    done
+fi
+flags="${EXTRA:-} -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb -mthumb-interwork -O2 -Wall -Wextra -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections -DFLIPCLOCK_FLASH1M"
+out=build/release
+rom=FlipClock-GBA.gba
+case "${1:-release}" in
+    release) ;;
+    debug) flags="$flags -DDBG_LOOPS"; out=build/debug; rom=FlipClock-GBA-debug.gba ;;
+    *) echo "usage: $0 [release|debug]" >&2; exit 2 ;;
+esac
+mkdir -p "$out"
+arm-none-eabi-gcc $flags -c src/crt0.s -o "$out/crt0.o"
+objs="$out/crt0.o"
+for f in main render screens astro tide globe ui libc_min flash1m; do
+    arm-none-eabi-gcc $flags -c "src/$f.c" -o "$out/$f.o"
+    objs="$objs $out/$f.o"
 done
-arm-none-eabi-gcc -mthumb-interwork -nostartfiles -T gba.ld -Wl,--gc-sections \
-    build/crt0.o $OBJS -lm -lc -lgcc -o build/flipclock.elf -Wl,-Map,build/flipclock.map
-arm-none-eabi-objcopy -O binary build/flipclock.elf FlipClock-GBA.gba
-$GBAFIX FlipClock-GBA.gba -tFLIPCLOCK -cBFCK -m01 -r0
-ls -l FlipClock-GBA.gba
+arm-none-eabi-gcc -mcpu=arm7tdmi -mthumb -mthumb-interwork -nostartfiles -T gba.ld -Wl,--gc-sections $objs -lm -lc -lgcc -o "$out/flipclock.elf" -Wl,-Map,"$out/flipclock.map"
+arm-none-eabi-objcopy -O binary "$out/flipclock.elf" "$rom"
+python3 fixheader.py "$rom"
+arm-none-eabi-size "$out/flipclock.elf"

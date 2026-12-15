@@ -21,7 +21,7 @@ static void draw(int mode, u8 *p, int frame)
     switch(mode){
     case FLIP: draw_info(p,&info); break;
     case MOON: draw_astro(p,&ai); break;
-    case OPTIONS: ui_draw_menu(p,&cfg,MI_HOME); break;
+    case OPTIONS: ui_draw_menu(p,&cfg,MI_HOME,0); break;
     case CITIES: ui_draw_cities(p,&cfg,0,0,0,0,utc); break;
     case SEARCH: ui_draw_search(p,&cfg,"",results,1,0,0,1,0,0,NULL,0); break;
     case SHORT_CLOCK:{ InfoState a=info; a.city="SEOUL"; draw_info(p,&a); break; }
