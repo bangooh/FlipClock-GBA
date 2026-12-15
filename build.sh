@@ -9,10 +9,10 @@ if ! command -v arm-none-eabi-gcc >/dev/null; then
 fi
 flags="${EXTRA:-} -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb -mthumb-interwork -O2 -Wall -Wextra -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections -DFLIPCLOCK_FLASH1M"
 out=build/release
-rom=FlipClock-GBA.gba
+rom=FlipClock-GBA-v1.0.1.gba
 case "${1:-release}" in
     release) ;;
-    debug) flags="$flags -DDBG_LOOPS"; out=build/debug; rom=FlipClock-GBA-debug.gba ;;
+    debug) flags="$flags -DDBG_LOOPS"; out=build/debug; rom=FlipClock-GBA-debug-v1.0.1.gba ;;
     *) echo "usage: $0 [release|debug]" >&2; exit 2 ;;
 esac
 mkdir -p "$out"

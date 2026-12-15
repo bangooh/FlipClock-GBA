@@ -4,9 +4,9 @@ I made FlipClock-GBA because I wanted to use my Game Boy Advance in everyday lif
 
 **[v1.0.1](https://github.com/bangooh/FlipClock-GBA/releases/tag/v1.0.1)** uses one ROM for the EZ-FLASH Omega Definitive Edition B (EZODE-B) and compatible dedicated RTC cartridges. It can save a time correction when a cartridge lets the GBA read its real-time clock (RTC) but ignores time changes. The clock covers 629 cities and places, with sunrise, sunset, lunar information, and coastal tides. A new save starts in **Seoul (UTC+9)**.
 
-[Download FlipClock-GBA.gba](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA.gba) · [Google Drive mirror](https://drive.google.com/file/d/1HSicoCxUUIFv3qWqIiPWJVld3jmA9F_O/view?usp=sharing) · [User guide (PDF)](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-User-Guide.pdf) · [SHA-256](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-SHA256.txt)
+[Download FlipClock-GBA-v1.0.1.gba](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-v1.0.1.gba) · [Google Drive mirror](https://drive.google.com/file/d/1HSicoCxUUIFv3qWqIiPWJVld3jmA9F_O/view?usp=sharing) · [User guide (PDF)](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-User-Guide.pdf) · [SHA-256](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-SHA256.txt)
 
-> **Upgrading from v1.0.0?** Back up your ROM and save before you switch. This version uses **128 KiB Flash (1 Mbit)**. The old 32 KiB SRAM save cannot be imported. Start with a fresh save by giving the new ROM a distinct filename, such as `FlipClock-GBA-1.0.1.gba`, before its first launch.
+> **Upgrading from v1.0.0?** Back up your ROM and save before you switch. This version uses **128 KiB Flash (1 Mbit)**. The old 32 KiB SRAM save cannot be imported. Keep the new filename `FlipClock-GBA-v1.0.1.gba` so your flashcart starts a fresh save.
 
 ## Getting started
 
@@ -122,7 +122,7 @@ Install Arm GNU Toolchain (`arm-none-eabi-gcc`, binutils and newlib) and Python 
 sh build.sh
 ```
 
-The standard build produces `FlipClock-GBA.gba`. For a debug build, run `sh build_dbg.sh`. On Linux, run `sh tools/check_host.sh` with a C compiler to check scrolling, save and restore behavior, RTC communication, clock synchronization, and the Flash journal.
+The standard build produces `FlipClock-GBA-v1.0.1.gba`. For a debug build, run `sh build_dbg.sh`. On Linux, run `sh tools/check_host.sh` with a C compiler to check scrolling, save and restore behavior, RTC communication, clock synchronization, and the Flash journal.
 
 | Source | Purpose |
 |---|---|

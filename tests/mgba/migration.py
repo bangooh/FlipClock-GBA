@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run with python3 tests/mgba/migration.py R2.gba FlipClock-GBA.gba after building run with FLIP_RTC_MODEL.
+"""Run with python3 tests/mgba/migration.py R2.gba FlipClock-GBA-v1.0.1.gba after building run with FLIP_RTC_MODEL.
 
 Generate R2 saves through keystrokes. Boot both ROMs with independent copies of
 the same 128 KiB cartridge data, excluding mGBA's own RTC trailer. No personal
