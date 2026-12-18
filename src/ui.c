@@ -120,15 +120,13 @@ void ui_draw_menu(u8 *page, const Settings *s, int sel, const char *rtc_note)
     }
     /* version: a row under the options that the cursor skips */
     text(20, 23 + MI_COUNT * 15, "VERSION", RAMP_HINT);
+    text_r(232, 23 + MI_COUNT * 15, "1.0.2", RAMP_HINT);
 #ifdef FLIPCLOCK_FLASH1M
-    text_r(232, 23 + MI_COUNT * 15, "1.0.1", RAMP_HINT);
     if (fc_status != FC_OK) {
         const char *failure = fc_status == FC_FOREIGN ? "SAVE AREA IN USE" :
             fc_status == FC_NO_CHIP ? "FLASH 1M NOT FOUND" : "SAVE FAILED";
         text_c(146, failure, RAMP_ACCENT);
     } else
-#else
-    text_r(232, 23 + MI_COUNT * 15, "1.0.1", RAMP_HINT);
 #endif
     if (rtc_note) text_c(146, rtc_note, RAMP_ACCENT);
     else text_c(146, "A SELECT   B BACK", RAMP_HINT);
@@ -548,25 +546,29 @@ void ui_draw_timer_ring(u8 *page, int remain, int total, int paused, int done, i
     present(page);
 }
 
-/* view change: the three views as tabs, the new one lit, and how far the
+/* view change: the clock views as tabs, the new one lit, and how far the
  * Earth render has come. Drawn straight into the page (scr may be busy). */
 void ui_draw_transition(u8 *page, int view, int progress)
 {
     static u8 band[SCREEN_W * 26] __attribute__((aligned(4)));
-    static const char *const names[3] = {"EARTH", "CLOCK", "MOON AND TIDE"};
+    static const char *const names[] = {
+        [VIEW_ANALOG] = "ANALOG", [VIEW_GLOBE] = "EARTH",
+        [VIEW_CLOCK] = "CLOCK", [VIEW_ASTRO] = "MOON"
+    };
     for (int i = 0; i < SCREEN_W * 26; i++) band[i] = PAL_BG;
-    int w = text_width("L") + 14, gap = 16;
-    for (int i = 0; i < 3; i++) w += text_width(names[i]) + (i < 2 ? gap : 0);
-    w += 14 + text_width("R");
+    int gap = 7;
+    int w = text_width("L") + text_width("R") + (CLOCK_VIEW_COUNT + 1) * (gap + 1);
+    for (int i = 0; i < CLOCK_VIEW_COUNT; i++) w += text_width(names[clock_views[i]]);
     int x = (SCREEN_W - w) / 2;
-    x = draw_text(band, SCREEN_W, x, 0, "L", RAMP_HINT) + 14;
-    for (int i = 0; i < 3; i++) {
+    x = draw_text(band, SCREEN_W, x, 0, "L", RAMP_HINT) + gap;
+    for (int i = 0; i < CLOCK_VIEW_COUNT; i++) {
+        int id = clock_views[i];
         int x0 = x;
-        x = draw_text(band, SCREEN_W, x, 0, names[i], i == view ? RAMP_ACCENT : RAMP_HINT);
-        if (i == view) for (int xx = x0; xx < x - 1; xx++) band[15 * SCREEN_W + xx] = PAL_ACCENT;
+        x = draw_text(band, SCREEN_W, x, 0, names[id], id == view ? RAMP_ACCENT : RAMP_HINT);
+        if (id == view) for (int xx = x0; xx < x - 1; xx++) band[15 * SCREEN_W + xx] = PAL_ACCENT;
         x += gap;
     }
-    draw_text(band, SCREEN_W, x - gap + 14, 0, "R", RAMP_HINT);
+    draw_text(band, SCREEN_W, x, 0, "R", RAMP_HINT);
     if (progress >= 0) {                              /* thin bar under the tabs */
         int bx = 60, bw = 120, f = bw * progress / 100;
         for (int xx = 0; xx < bw; xx++) {

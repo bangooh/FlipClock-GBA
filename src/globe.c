@@ -11,9 +11,9 @@
 #include <stdio.h>
 #endif
 
-#define GX 76
-#define GY 80
-#define GR 68
+#define GX PLACE_X
+#define GY PLACE_Y
+#define GR PLACE_RADIUS
 #define GN 14700                      /* > pi * 68^2 */
 
 /* palette slots 176..239 (64 colours) */
@@ -1088,6 +1088,7 @@ IWRAM_CODE static void rim_paint(int sx, int sy, int sz)
 
 /* do one slice of the render (< about a frame); returns 1 when finished */
 static int globe_step_inner(void);
+static void draw_place_info(const AstroInfo *a, int analog);
 int globe_step(void)
 {
 #ifdef DBG_LOOPS
@@ -1105,7 +1106,6 @@ static int globe_step_inner(void)
 {
     if (!J.active) return 1;
     const AstroInfo *a = &J.a;
-    char t[24];
     switch (J.phase) {
     case -1: {                                       /* sky grid directions */
         int g1 = J.row + 3;
@@ -1204,7 +1204,16 @@ static int globe_step_inner(void)
         J.active = 0;
         return 1;
     }
-    if (g_alarm_min >= 0) draw_alarm_tag(scr, SCREEN_W, 8, 4, g_alarm_min, a->mode12);
+    draw_place_info(a, 0);
+    J.active = 0;
+    return 1;
+}
+
+/* The dial and Earth show exactly the same selected-place information. */
+static void draw_place_info(const AstroInfo *a, int analog)
+{
+    char t[24];
+    if (g_alarm_min >= 0) draw_alarm_tag(scr, SCREEN_W, 8, analog ? 0 : 4, g_alarm_min, a->mode12);
     /* info column, right aligned */
     {
         int lm = a->local.hour * 60 + a->local.minute;
@@ -1243,7 +1252,9 @@ static int globe_step_inner(void)
         nm_pend = a->city->name;
     }
     if (a->city->kind != KIND_CITY) {
-        tr(yy, a->city->kind == KIND_SURF ? "SURF SPOT" : "FISHING SPOT", RAMP_HINT);
+        /* The full fishing label extends two pixels into the white dial. */
+        const char *fish = analog ? "FISHING" : "FISHING SPOT";
+        tr(yy, a->city->kind == KIND_SURF ? "SURF SPOT" : fish, RAMP_HINT);
         yy += 14;
     }
     {                                                  /* moon phase under the name */
@@ -1305,8 +1316,6 @@ static int globe_step_inner(void)
         }
     }
 
-    J.active = 0;
-    return 1;
 }
 
 /* ---- map pin: an orange teardrop (head circle plus the cone of its tangents to
@@ -1366,22 +1375,33 @@ static void pin_draw(u8 *dst, int stride, const u8 *bg, int angle)
         }
 }
 
-void globe_present(u8 *page, int frame)
+static void present_place(u8 *page, int frame)
 {
     nm_name = nm_pend;                               /* the shown image's name background */
     if (nm_name)
         for (int i = 0; i < NM_W * NM_H; i++) nm_bg[i] = nm_bg_pend[i];
     u32 *d = (u32 *)page;
     const u32 *s = (const u32 *)scr;
+    for (int i = 0; i < SCREEN_W * SCREEN_H / 4; i++) d[i] = s[i];
+    /* Keep the same scrolling phase when the back page becomes visible. */
+    globe_name(page, frame & ~1);
+}
+
+void draw_analog(u8 *page, const AstroInfo *a, int frame)
+{
+    analog_face(scr, &a->local);
+    draw_place_info(a, 1);
+    present_place(page, frame);
+}
+
+void globe_present(u8 *page, int frame)
+{
     int pg = page == (u8 *)0x06000000 ? 0 : 1;
     for (int y = 0; y < PIN_H; y++)
         for (int x = 0; x < PIN_W; x++) pin_bg[pg][y * PIN_W + x] = scr[(PIN_Y0 + y) * SCREEN_W + PIN_X0 + x];
     pin_draw(scr + PIN_Y0 * SCREEN_W + PIN_X0, SCREEN_W, pin_bg[pg], 0);
     pin_last[pg] = 0;
-    for (int i = 0; i < SCREEN_W * SCREEN_H / 4; i++) d[i] = s[i];
-    /* frame is the next VBlank's counter. On odd frames, keep the preceding
-       even frame's scroll position, the same phase the old page would show. */
-    globe_name(page, frame & ~1);
+    present_place(page, frame);
 }
 
 /* Composite a long name onto the selected page with 16-bit VRAM writes. */

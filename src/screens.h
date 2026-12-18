@@ -27,6 +27,10 @@ typedef struct {
 } MapInfo;
 
 void draw_map(u8 *page, const MapInfo *m);
+enum { PLACE_X = 76, PLACE_Y = 80, PLACE_RADIUS = 68 };
+void analog_face(u8 *buf, const DateTime *local);
+void palette_analog(u16 *pal);
+void draw_analog(u8 *page, const AstroInfo *a, int frame);
 void globe_begin(const AstroInfo *a, s32 utc, int vframe);
 int globe_step(void);
 int globe_busy(void);

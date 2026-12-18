@@ -6,7 +6,17 @@
 
 #define MAX_SAVED 10
 
-enum { VIEW_GLOBE = 0, VIEW_CLOCK = 1, VIEW_ASTRO = 2, VIEW_MAP = 3 };
+/* Preserve saved IDs. The time-zone map is a menu, never a clock view. */
+enum { VIEW_GLOBE = 0, VIEW_CLOCK = 1, VIEW_ASTRO = 2, VIEW_MAP = 3, VIEW_ANALOG = 4 };
+static const u8 clock_views[] = { VIEW_GLOBE, VIEW_ANALOG, VIEW_CLOCK, VIEW_ASTRO };
+enum { CLOCK_VIEW_COUNT = sizeof clock_views / sizeof clock_views[0] };
+
+static inline int clock_tab(int view)
+{
+    for (int i = 0; i < CLOCK_VIEW_COUNT; i++)
+        if (clock_views[i] == view) return i;
+    return -1;
+}
 
 typedef struct {
     int mode12;

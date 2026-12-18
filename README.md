@@ -2,11 +2,15 @@
 
 I made FlipClock-GBA because I wanted to use my Game Boy Advance in everyday life, even when I wasn't playing games. It turns the GBA into a desk clock with a world clock, a daily alarm, a countdown timer, and a stopwatch.
 
-**[v1.0.1](https://github.com/bangooh/FlipClock-GBA/releases/tag/v1.0.1)** uses one ROM for the EZ-FLASH Omega Definitive Edition B (EZODE-B) and compatible dedicated RTC cartridges. It can save a time correction when a cartridge lets the GBA read its real-time clock (RTC) but ignores time changes. The clock covers 629 cities and places, with sunrise, sunset, lunar information, and coastal tides. A new save starts in **Seoul (UTC+9)**.
+**[v1.0.2](https://github.com/bangooh/FlipClock-GBA/releases/tag/v1.0.2)** adds an analog clock between Earth and Flip Clock. Press **R** from Earth or **L** from Flip Clock to open it. Press **START** to check the version at the bottom of the menu.
 
-[Download FlipClock-GBA-v1.0.1.gba](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-v1.0.1.gba) · [Google Drive mirror](https://drive.google.com/file/d/1HSicoCxUUIFv3qWqIiPWJVld3jmA9F_O/view?usp=sharing) · [User guide (PDF)](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-User-Guide.pdf) · [SHA-256](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.1/FlipClock-GBA-SHA256.txt)
+Use `FlipClock-GBA-v1.0.2.gba` or [build it from source](#build-and-test). The same ROM supports the EZ-FLASH Omega Definitive Edition B (EZODE-B) and compatible dedicated RTC cartridges. It can save a time correction when the cartridge clock can be read but ignores time changes. The clock covers 629 cities and places, with sunrise, sunset, lunar information, and coastal tides. A new save starts in **Seoul (UTC+9)**.
 
-> **Upgrading from v1.0.0?** Back up your ROM and save before you switch. This version uses **128 KiB Flash (1 Mbit)**. The old 32 KiB SRAM save cannot be imported. Keep the new filename `FlipClock-GBA-v1.0.1.gba` so your flashcart starts a fresh save.
+[Download FlipClock-GBA-v1.0.2.gba](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.2/FlipClock-GBA-v1.0.2.gba) · [Google Drive mirror](https://drive.google.com/file/d/1genXbErkPrx31FQpPALZaK7CAComZAdE/view?usp=sharing) · [User guide (PDF)](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.2/FlipClock-GBA-User-Guide.pdf) · [SHA-256](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.2/FlipClock-GBA-SHA256.txt)
+
+> **Upgrading from v1.0.1?** Back up your save. The 128 KiB Flash format is unchanged. If your flashcart matches saves by ROM name, copy the existing save under the new ROM’s base name and keep the original.
+>
+> **Upgrading from v1.0.0?** Keep a backup of your old ROM and save. Start fresh with v1.0.2 because the 32 KiB SRAM format cannot be imported.
 
 ## Getting started
 
@@ -22,25 +26,33 @@ I made FlipClock-GBA because I wanted to use my Game Boy Advance in everyday lif
 
 FlipClock selects the time-setting method automatically. A direct write can change the cartridge clock used by other software. If you change the kernel clock separately or move a save to another cartridge, set the time again in FlipClock.
 
-The two RTC behaviors were tested in mGBA with simulated hardware. Physical testing of v1.0.1 on both cartridge types is still pending.
+The two RTC behaviors were tested in mGBA with simulated hardware. Physical testing of v1.0.2 on both cartridge types is still pending.
 
 ## Screens
 
 Screenshots were captured in mGBA at the native 240 × 160 resolution.
 
-Press **L / R** to cycle through **Globe · Flip Clock · Moon & Tide**. The clock remembers the last view.
+Press **R** to cycle through **Earth → Analog → Flip Clock → Moon & Tide → Earth**. Press **L** to go in reverse. The clock remembers the last view.
+
+![Clock view order with Analog selected](docs/screenshots/tabs.png)
+
+### Earth (Globe)
+
+An orange pin marks the selected city. Day and night follow the Sun's position, with twilight and city lights on the night side. Moving between cities rotates the globe along a great-circle path. Clouds and aurora are optional and off by default.
+
+![Globe centered on Seoul, with daylight, city lights and sunrise/sunset](docs/screenshots/globe.png)
+
+### Analog
+
+The clock face takes the globe’s place on a black background. Its hour and minute hands and red second hand follow the selected city’s local time. The right side shows the same city, time, date, moon, sunrise, sunset, and coastal tide information as Earth.
+
+![Analog clock in Seoul](docs/screenshots/analog.png)
 
 ### Flip Clock
 
 Flip cards show hours and minutes, with a seconds bar, date, weekday, and city. Press **Up / Down** to switch between sun and moon details, upcoming tides where available, and home time with the selected city's UTC offset.
 
 ![Seoul flip clock in 24-hour mode](docs/screenshots/clock.png)
-
-### Globe
-
-An orange pin marks the selected city. Day and night follow the Sun's position, with twilight and city lights on the night side. Moving between cities rotates the globe along a great-circle path. Clouds and aurora are optional and off by default.
-
-![Globe centered on Seoul, with daylight, city lights and sunrise/sunset](docs/screenshots/globe.png)
 
 ### Moon & Tide
 
@@ -50,10 +62,10 @@ See lunar phase, age, illumination, moonrise and moonset, sunrise and sunset, an
 
 ## Controls
 
-| Control | From any of the three clock views |
+| Control | From any of the four clock views |
 |---|---|
 | Left / Right | Switch between saved cities |
-| Up / Down | Cycle the clock's lower information line |
+| Up / Down | Cycle the lower information line on Flip Clock |
 | L / R | Change clock view |
 | START | Open the options menu |
 | SELECT | Choose CLOCK, ALARM, TIMER, or STOPWATCH |
@@ -91,7 +103,7 @@ Press **A** to start, pause, or resume. **R** records a split (up to 99). Use Up
 
 ## Saves and power-off behavior
 
-FlipClock saves changes to settings and timer or stopwatch state in 128 KiB Flash. It alternates between two banks, checks each record before committing it, and can fall back to an earlier valid record if the latest one is damaged. Compatible 128 KiB Flash saves from the R2 test build remain readable.
+FlipClock saves changes to settings and timer or stopwatch state in 128 KiB Flash. It alternates between two banks, checks each record before committing it, and can fall back to an earlier valid record if the latest one is damaged. The v1.0.1 and Analog R2 builds use the same 128 KiB Flash save format.
 
 A running timer records its end time. A running stopwatch records its start time and prior elapsed time. If the RTC was working when you saved and is still working at startup, both account for time spent powered off. An expired timer shows **TIME UP**. Paused values remain paused.
 
@@ -122,7 +134,9 @@ Install Arm GNU Toolchain (`arm-none-eabi-gcc`, binutils and newlib) and Python 
 sh build.sh
 ```
 
-The standard build produces `FlipClock-GBA-v1.0.1.gba`. For a debug build, run `sh build_dbg.sh`. On Linux, run `sh tools/check_host.sh` with a C compiler to check scrolling, save and restore behavior, RTC communication, clock synchronization, and the Flash journal.
+The standard build produces `FlipClock-GBA-v1.0.2.gba`. For a debug build, run `sh build_dbg.sh`. On Linux, run `sh tools/check_host.sh` with a C compiler to check the dial and sidebar across all 629 locations, scrolling, save and restore behavior, RTC communication, clock synchronization, and the Flash journal.
+
+To check navigation, hand positions, and existing saves against v1.0.1, build `tests/mgba/run` with the RTC model enabled (`-DFLIP_RTC_MODEL`). With both ROMs in the project root, run `python3 tests/mgba/analog.py`. The script also accepts the v1.0.2 and v1.0.1 ROM paths, in that order.
 
 | Source | Purpose |
 |---|---|
@@ -131,6 +145,7 @@ The standard build produces `FlipClock-GBA-v1.0.1.gba`. For a debug build, run `
 | `src/flash1m.c` | Flash detection, record verification, and recovery |
 | `src/crt0.s` | Startup, memory initialization, and interrupts |
 | `src/astro.c`, `src/tide.c` | Astronomical calculations and harmonic tide prediction |
+| `src/analog.c` | Dial, tick marks, clock hands, and palette |
 | `src/render.c`, `src/screens.c`, `src/globe.c`, `src/ui.c` | Display, globe, and menus |
 | `src/places.h`, `src/zone_data.h` | Generated city, tide, and time-zone data |
 | `tools/`, `tests/` | Generators, desktop previews, and regression tests |

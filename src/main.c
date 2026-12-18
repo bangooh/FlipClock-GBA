@@ -186,7 +186,8 @@ static void settings_load(Settings *s)
         s->alarm_on = !!(f & F_ALARM);
         s->timer_style = !!(f & F_TSTYLE);
         s->rtc_off = (int16_t)sram16(S_RTCOFF);
-        s->view = SRAM[S_VIEW] <= VIEW_ASTRO ? SRAM[S_VIEW] : VIEW_CLOCK;
+        int saved_view = SRAM[S_VIEW];
+        if (clock_tab(saved_view) >= 0) s->view = saved_view;
         int n = 0, cnt = SRAM[S_N] <= MAX_SAVED ? SRAM[S_N] : 0;
         for (int i = 0; i < cnt; i++) {
             int c = city_by_hash(sram16(S_LIST + 2 * i));
@@ -690,7 +691,7 @@ static int mode_kind(int m)
     return m == MODE_ALARMSET ? 1 : m == MODE_TIMER || m == MODE_TIMERSET ? 2 : m == MODE_SW ? 3 : 0;
 }
 
-enum { PAGE_UNKNOWN, PAGE_CLOCK, PAGE_OTHER, PAGE_MAP, PAGE_GLOBE, PAGE_TIMER };
+enum { PAGE_UNKNOWN, PAGE_CLOCK, PAGE_OTHER, PAGE_MAP, PAGE_GLOBE, PAGE_TIMER, PAGE_ANALOG };
 
 int main(void)
 {
@@ -792,9 +793,10 @@ int main(void)
             pending_flip = 0;
             /* map and globe share palette slots 176..239: swap with the page */
             int shown_kind = page_kind[(REG_DISPCNT & 0x0010) ? 1 : 0];
-            /* slots 16..111 hold the card ramps, the globe's colours or the timer's blends */
-            int want = shown_kind == PAGE_GLOBE ? PAGE_GLOBE : shown_kind == PAGE_TIMER ? PAGE_TIMER
-                     : shown_kind == PAGE_UNKNOWN ? pal_state : PAGE_MAP;
+            /* Change the shared palette at the same VBlank as its page. */
+            int want = shown_kind;
+            if (want == PAGE_UNKNOWN) want = pal_state;
+            if (want == PAGE_CLOCK || want == PAGE_OTHER) want = PAGE_MAP;
             if (want != pal_state) {
                 if (want == PAGE_GLOBE) {
                     palette_globe(PAL_BG_MEM);
@@ -802,12 +804,14 @@ int main(void)
                     if (pal_state == PAGE_GLOBE) palette_map(PAL_BG_MEM);
                     palette_cards(PAL_BG_MEM);
                     if (want == PAGE_TIMER) palette_timer(PAL_BG_MEM);
+                    if (want == PAGE_ANALOG) palette_analog(PAL_BG_MEM);
                 }
                 pal_state = want;
             }
         }
         /* place pin on the Earth view: still for 4 s, one turn in 2 s */
-        if (!pending_flip && page_kind[(REG_DISPCNT & 0x0010) ? 1 : 0] == PAGE_GLOBE) {
+        int front = (REG_DISPCNT & 0x0010) ? 1 : 0;
+        if (page_kind[front] == PAGE_GLOBE) {
             u32 ticks = (u32)REG_TM3CNT_L * 16384u + (u32)(REG_TM2CNT_L - (65536 - 16384));
             int f = (int)((ticks * 60u / 16384u) % 360u), ang = 0;
             if (f >= 240) {
@@ -815,10 +819,11 @@ int main(void)
                 ang = (int)((3 * t * t - 2 * t * t / 1024 * t) / 1024);
             }
             globe_pin((REG_DISPCNT & 0x0010) ? VRAM_PAGE1 : VRAM_PAGE0, ang);
-            /* A flipped page already has this VBlank's name phase. */
-            if (!flipped && !(frame_count & 1))
-                globe_name((REG_DISPCNT & 0x0010) ? VRAM_PAGE1 : VRAM_PAGE0, frame_count);
         }
+        /* Both views share the name strip. A newly flipped page has its phase. */
+        if (!flipped && !(frame_count & 1) &&
+            (page_kind[front] == PAGE_GLOBE || page_kind[front] == PAGE_ANALOG))
+            globe_name(front ? VRAM_PAGE1 : VRAM_PAGE0, frame_count);
         if (first) {
             REG_DISPCNT = 0x0404; /* mode 4, BG2, page 0 */
             first = 0;
@@ -935,7 +940,8 @@ int main(void)
                 mode = MODE_MENU;
                 menu_sel = 0;
             } else if (pressed & (KEY_L | KEY_R)) {
-                cfg.view = (cfg.view + ((pressed & KEY_L) ? 2 : 1)) % 3;
+                int step = (pressed & KEY_L) ? -1 : 1;
+                cfg.view = clock_views[(clock_tab(cfg.view) + step + CLOCK_VIEW_COUNT) % CLOCK_VIEW_COUNT];
                 settings_save(&cfg);
                 trans = 1;                       /* show where we are going at once */
                 trans_t0 = frame_count;
@@ -1497,6 +1503,9 @@ int main(void)
                 draw_map(back, &m);
                 page_kind[bp] = PAGE_MAP;
                 astro_compute(&ai, &tide_cur, city, utc, cfg.mode12);
+            } else if (view == VIEW_ANALOG) {
+                draw_analog(back, &ai, frame_count);
+                page_kind[bp] = PAGE_ANALOG;
             } else if (view == VIEW_ASTRO) {
                 draw_astro(back, &ai);
                 page_kind[bp] = PAGE_OTHER;
