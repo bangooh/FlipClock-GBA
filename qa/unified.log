@@ -1,0 +1,11 @@
+FlipClock-GBA-v1.0.3.gba 5c0252bbd3682d9298c7fba20b11a54a153f96392aa655226fedb97c33947a86
+PASS read-only write rejection, corrected seconds: 3650
+PASS cold boot +65 seconds, +12 hours, +1 day 90 seconds, new year and +366 days 1 second, all pixels exact
+PASS second edit reverses the offset without accumulating previous corrections
+PASS a verified hardware write clears the old correction, no double application
+PASS change home to UTC+5 with a calibrated UTC+9 basis, no extra hardware write or time jump
+PASS unplugged RTC keeps previous calibration, reattachment recovers, rewound chip flagged
+PASS foreign save remains identical, save error overrides success text
+PASS corrected timer matches direct chip at +90, +360 and +1800 seconds
+PASS corrected watch matches direct chip at +90, +360 and +1800 seconds
+PASS full calendar span both directions (2000 to 2099 and back)

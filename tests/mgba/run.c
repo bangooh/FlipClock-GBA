@@ -1,16 +1,23 @@
 #include <ctype.h>
 #include <time.h>
+#ifdef __linux__
+#include <mgba/flags.h>
+#endif
 #include <mgba/core/core.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>
 #include <stdint.h>
-_Static_assert(offsetof(struct mCore, init) == 222 * sizeof(void *), "mGBA build options mismatch");
 _Static_assert(sizeof(color_t)==4, "Requires mGBA in RGBX8888 mode");
-/* libmgba 0.10.5 overrides ABI for this Mac. */
+#ifdef __linux__
+#include <mgba/internal/gba/overrides.h>
+#else
+_Static_assert(offsetof(struct mCore, init) == 222 * sizeof(void *), "mGBA build options mismatch");
+/* libmgba 0.10.5 overrides ABI on the macOS build. */
 struct GBACartridgeOverride { char id[4]; int savetype; uint32_t hardware, idleLoop; uint8_t flags[4]; };
 void GBAOverrideApply(void *, const struct GBACartridgeOverride *);
+#endif
 static struct mCore *core;
 #ifdef FLIP_RTC_MODEL
 #include "rtc_model.h"
@@ -47,7 +54,7 @@ int main(int argc,char **argv) {
     mCoreInitConfig(core,NULL);
     core->setVideoBuffer(core,buffer,256);
     if(!mCoreLoadFile(core,rom)) return 4;
-    struct GBACartridgeOverride ov={{'B','F','C','K'},atoi(argv[3]),atoi(argv[4]),UINT32_MAX,{0}};
+    struct GBACartridgeOverride ov={.id={'B','F','C','K'},.savetype=atoi(argv[3]),.hardware=atoi(argv[4]),.idleLoop=UINT32_MAX};
     if(ov.hardware!=UINT32_MAX) GBAOverrideApply(core->board,&ov);
     if(!mCoreLoadSaveFile(core,save,false)) return 5;
     core->reset(core);

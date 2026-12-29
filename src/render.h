@@ -94,7 +94,7 @@ typedef struct {
     int now_min;        /* -1 = none, else minutes: current time at the top right */
     int r1_ramp;        /* 0 = normal text colour for r1 */
     int dst_tag;        /* the shown time is daylight saving time: "DST" at the top right */
-    int scroll;         /* step of a scrolling city name (0 when it fits) */
+    int scroll;         /* cached city scroll window width, zero if stationary */
     int custom;         /* 1 = l1 / r1 / l2 replace the date and sun lines */
     int bar_q;          /* custom: progress bar 0..1000, -1 = none */
     int flash;          /* custom: l1 in the accent colour */
@@ -109,6 +109,7 @@ void build_face(u8 *face, int value, int ampm, int no_leading_zero);
 IWRAM_DECL void draw_card(u8 *page, int x, const u8 *old_face, const u8 *new_face, int frame);
 IWRAM_DECL void draw_card_digit(u8 *page, int x, int pos, int d);
 void draw_info(u8 *page, const InfoState *st);
+void draw_info_update(u8 *page, const InfoState *st, InfoState *old);
 extern int g_alarm_min;
 extern int g_dst_now;
 extern int g_utc_now;     /* current UTC, seconds (s32), for screens that list other cities */     /* the shown city's time is daylight saving time */   /* -1 = alarm off, else minutes: bell at the top left of every screen */

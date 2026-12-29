@@ -120,7 +120,7 @@ void ui_draw_menu(u8 *page, const Settings *s, int sel, const char *rtc_note)
     }
     /* version: a row under the options that the cursor skips */
     text(20, 23 + MI_COUNT * 15, "VERSION", RAMP_HINT);
-    text_r(232, 23 + MI_COUNT * 15, "1.0.2", RAMP_HINT);
+    text_r(232, 23 + MI_COUNT * 15, "1.0.3", RAMP_HINT);
 #ifdef FLIPCLOCK_FLASH1M
     if (fc_status != FC_OK) {
         const char *failure = fc_status == FC_FOREIGN ? "SAVE AREA IN USE" :

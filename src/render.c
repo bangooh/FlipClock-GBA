@@ -310,71 +310,68 @@ void draw_moon(u8 *buf, int stride, int cx, int cy, int r, int frac_q, int south
 
 /* ------------------------------------------------------------------- faces */
 
-static int corner_cut(int x, int y)
+#include "card_data.h"
+
+enum {
+    DIGIT_Y = (CARD_H - BIG_H) / 2,
+    DIGIT_X = (CARD_W - 2 * BIG_W) / 2,
+    SINGLE_X = (CARD_W - BIG_W) / 2
+};
+_Static_assert(!(CARD_W % 4 || BIG_W % 4 || DIGIT_X % 4 || SINGLE_X % 2 ||
+                 CARD0_X % 4 || CARD1_X % 4 || SCREEN_W % 4),
+               "Card and digit positions must be aligned");
+
+/* The generated digits include the card colours and hinge. Copy a complete
+ * aligned row so ARM GCC emits LDM/STM bursts, including for Mode 4 VRAM. */
+typedef struct __attribute__((may_alias)) { u32 words[BIG_W / 4]; } DigitRow;
+typedef u16 CardHalfword __attribute__((may_alias));
+static inline void copy_cell(u32 *dst, const u32 *src)
 {
-    /* rounded corner radius 6 at the four outer corners and a small notch at
-     * the hinge so the card reads as two flaps */
-    const int r = 6;
-    int dx = -1, dy = -1;
-    if (x < r) dx = r - 1 - x;
-    else if (x >= CARD_W - r) dx = x - (CARD_W - r);
-    if (y < r) dy = r - 1 - y;
-    else if (y >= CARD_H - r) dy = y - (CARD_H - r);
-    if (dx >= 0 && dy >= 0 && dx * dx + dy * dy > (r - 1) * (r - 1) + 2)
-        return 1;
-    return 0;
+    *(volatile DigitRow *)dst = *(const DigitRow *)src;
+}
+
+/* Write every face pixel once. The 12-hour single digit begins at x=30,
+ * so it needs halfword copies rather than the paired digits' word copies. */
+IWRAM_CODE static void assemble_face(u8 *face, int tens, int ones, int single)
+{
+    for (int i = 0; i < DIGIT_Y; ++i) {
+        int j = CARD_H - 1 - i;
+        u32 *top = (u32 *)(face + i * CARD_W);
+        u32 *bot = (u32 *)(face + j * CARD_W);
+        for (int k = 0; k < CARD_W / 4; ++k) top[k] = card_base[i][k];
+        for (int k = 0; k < CARD_W / 4; ++k) bot[k] = card_base[j][k];
+    }
+
+    if (single) {
+        for (int y = 0; y < BIG_H; ++y) {
+            CardHalfword *row = (CardHalfword *)(face + (y + DIGIT_Y) * CARD_W);
+            const CardHalfword *bg = (const CardHalfword *)card_base[y + DIGIT_Y];
+            const CardHalfword *cell = (const CardHalfword *)card_digits[ones][y];
+            for (int k = 0; k < SINGLE_X / 2; ++k) row[k] = bg[k];
+            for (int k = 0; k < BIG_W / 2; ++k) row[SINGLE_X / 2 + k] = cell[k];
+            for (int k = (SINGLE_X + BIG_W) / 2; k < CARD_W / 2; ++k) row[k] = bg[k];
+        }
+    } else {
+        for (int y = 0; y < BIG_H; ++y) {
+            u32 *row = (u32 *)(face + (y + DIGIT_Y) * CARD_W);
+            const u32 *bg = card_base[y + DIGIT_Y];
+            for (int k = 0; k < DIGIT_X / 4; ++k) row[k] = bg[k];
+            copy_cell(row + DIGIT_X / 4, card_digits[tens][y]);
+            copy_cell(row + (DIGIT_X + BIG_W) / 4, card_digits[ones][y]);
+            for (int k = (DIGIT_X + 2 * BIG_W) / 4; k < CARD_W / 4; ++k) row[k] = bg[k];
+        }
+    }
 }
 
 void build_face(u8 *face, int value, int ampm, int no_leading_zero)
 {
-    int d0 = (value / 10) % 10, d1 = value % 10;
-    const int digit_y = (CARD_H - BIG_H) / 2;
-
-    for (int y = 0; y < CARD_H; y++) {
-        int base = y < CARD_HALF ? RAMP_TOP : RAMP_BOT;
-        for (int x = 0; x < CARD_W; x++) {
-            u8 v;
-            if (corner_cut(x, y))
-                v = PAL_BG;
-            else
-                v = (u8)base;
-            face[y * CARD_W + x] = v;
-        }
-    }
-
-    int single = no_leading_zero && d0 == 0;
-    int x0 = single ? (CARD_W - BIG_W) / 2 : (CARD_W - 2 * BIG_W) / 2;
-    for (int n = single ? 1 : 0; n < 2; n++) {
-        const u8 *g = big_digits[n == 0 ? d0 : d1];
-        int gx = single ? x0 : x0 + n * BIG_W;
-        for (int y = 0; y < BIG_H; y++) {
-            int fy = digit_y + y;
-            int base = fy < CARD_HALF ? RAMP_TOP : RAMP_BOT;
-            for (int x = 0; x < BIG_W; x++) {
-                int c = g[y * BIG_W + x];
-                if (c)
-                    face[fy * CARD_W + gx + x] = (u8)(base + c);
-            }
-        }
-    }
-
+    int tens = (value / 10) % 10;
+    assemble_face(face, tens, value % 10, no_leading_zero && tens == 0);
     if (ampm == AMPM_AM || ampm == AMPM_PM)
         draw_text(face, CARD_W, 8, 6, ampm == AMPM_AM ? "AM" : "PM", RAMP_AMPM);
-    else if (ampm != AMPM_NONE) {            /* unit under the digits, on the lower flap */
+    else if (ampm != AMPM_NONE) {
         const char *u = ampm == CARD_HOURS ? "HOURS" : "MINUTES";
-        draw_text(face, CARD_W, (CARD_W - text_width(u)) / 2, digit_y + BIG_H - 1, u, RAMP_AMPM);
-    }
-
-    /* hinge: dark split line through the middle with side notches */
-    for (int x = 0; x < CARD_W; x++) {
-        face[(CARD_HALF - 1) * CARD_W + x] = PAL_HINGE;
-        face[CARD_HALF * CARD_W + x] = PAL_HINGE;
-    }
-    for (int y = CARD_HALF - 3; y <= CARD_HALF + 2; y++) {
-        face[y * CARD_W + 0] = PAL_BG;
-        face[y * CARD_W + 1] = PAL_BG;
-        face[y * CARD_W + CARD_W - 1] = PAL_BG;
-        face[y * CARD_W + CARD_W - 2] = PAL_BG;
+        draw_text(face, CARD_W, (CARD_W - text_width(u)) / 2, DIGIT_Y + BIG_H - 1, u, RAMP_AMPM);
     }
 }
 
@@ -483,25 +480,16 @@ IWRAM_CODE void draw_card(u8 *page, int x, const u8 *old_face, const u8 *new_fac
    hundredths: pos 0 = tens, 1 = ones. The rest of the card is already there. */
 IWRAM_CODE void draw_card_digit(u8 *page, int x, int pos, int d)
 {
-    const u8 *g = big_digits[d];
-    const int gx = (CARD_W - 2 * BIG_W) / 2 + pos * BIG_W, dy0 = (CARD_H - BIG_H) / 2;
-    for (int y = 0; y < BIG_H; y++) {
-        int fy = dy0 + y;
-        u16 *dst = (u16 *)(page + (CARD_Y + fy) * SCREEN_W + x + gx);
-        if (fy == CARD_HALF - 1 || fy == CARD_HALF) {
-            for (int i = 0; i < BIG_W / 2; i++) dst[i] = (u16)(PAL_HINGE | (PAL_HINGE << 8));
-            continue;
-        }
-        const u8 *gr = g + y * BIG_W;
-        int base = fy < CARD_HALF ? RAMP_TOP : RAMP_BOT;
-        for (int i = 0; i < BIG_W / 2; i++)
-            dst[i] = (u16)((base + gr[2 * i]) | ((base + gr[2 * i + 1]) << 8));
-    }
+    const int gx = x + DIGIT_X + pos * BIG_W;
+    u8 *p = page + (CARD_Y + DIGIT_Y) * SCREEN_W + gx;
+    for (int y = 0; y < BIG_H; ++y)
+        copy_cell((u32 *)(p + y * SCREEN_W), card_digits[d][y]);
 }
 
 /* ------------------------------------------------------------- info line */
 
-static u8 info_buf[INFO_H * SCREEN_W] __attribute__((aligned(4)));
+/* The bottom 17 rows are the tallest of the four scratch regions. */
+static u8 info_buf[17 * SCREEN_W] __attribute__((aligned(4)));
 
 static char *put_n(char *p, int v)
 {
@@ -600,16 +588,40 @@ int draw_alarm_tag(u8 *buf, int stride, int x, int y, int alarm_min, int mode12)
 
 static const char *const WEEKDAYS[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
 
-void draw_info(u8 *page, const InfoState *st)
+/* Render independent strips. Mode 4 VRAM only accepts aligned halfword/word
+ * writes. The previous state belongs to the destination page, not the front. */
+#ifdef FLIPCLOCK_PROFILE
+unsigned fc_info_bytes;
+#endif
+static void info_copy(u8 *page, int y, int h, int x, int end)
 {
-    g_info_scroll = 0;   /* no city scroll on timer, alarm, or stopwatch cards */
-    g_info_scroll = 0;
-    for (int i = 0; i < INFO_H * SCREEN_W; i++)
-        info_buf[i] = PAL_BG;
+    x &= ~3;
+    end = (end + 3) & ~3;
+#ifdef FLIPCLOCK_PROFILE
+    fc_info_bytes += h * (end - x);
+#endif
+    for (int j = 0; j < h; ++j) {
+        const u32 *src = (const u32 *)(info_buf + j * SCREEN_W);
+        u32 *dst = (u32 *)(page + (y + j) * SCREEN_W);
+        for (int k = x / 4; k < end / 4; ++k) dst[k] = src[k];
+    }
+}
 
-    const int bar_y = 2, line1 = 10, line2 = 27;
+static void info_clear(int h)
+{
+    u32 *p = (u32 *)info_buf;
+    for (int i = 0; i < h * SCREEN_W / 4; ++i) p[i] = 0;
+}
+
+static int same_label(const char *a, const char *b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static void info_top(const InfoState *st)
+{
     const int left = CARD0_X, right = CARD1_X + CARD_W;
-
     /* top strip above the cards: alarm bell and time */
     for (int i = 0; i < TOP_H * SCREEN_W; i++)
         info_buf[i] = PAL_BG;
@@ -623,47 +635,16 @@ void draw_info(u8 *page, const InfoState *st)
         if (st->dst_tag)                     /* daylight saving time: "DST" before the time */
             draw_text(info_buf, SCREEN_W, right - text_width(t) - 5 - text_width("DST"), 0, "DST", RAMP_HINT);
     }
-    {
-        u32 *dst = (u32 *)page;
-        const u32 *src = (const u32 *)info_buf;
-        for (int i = 0; i < TOP_H * SCREEN_W / 4; i++) dst[i] = src[i];
-    }
-    for (int i = 0; i < TOP_H * SCREEN_W; i++)
-        info_buf[i] = PAL_BG;
+}
 
+static void info_date(const InfoState *st)
+{
+    const int left = CARD0_X, right = CARD1_X + CARD_W, line1 = 0;
     if (st->custom) {
-        if (st->set_mode) {
-            int cx = st->set_field == 3 ? CARD0_X : CARD1_X;
-            for (int y = bar_y; y < bar_y + 2; y++)
-                for (int x = cx; x < cx + CARD_W; x++)
-                    info_buf[y * SCREEN_W + x] = PAL_ACCENT;
-        } else if (st->bar_q >= 0) {
-            int fill = (right - left) * st->bar_q / 1000;
-            for (int y = bar_y; y < bar_y + 2; y++)
-                for (int x = left; x < right; x++)
-                    info_buf[y * SCREEN_W + x] = (u8)(x - left < fill ? PAL_BAR_FILL : PAL_BAR_TRACK);
-        }
         draw_text(info_buf, SCREEN_W, left, line1, st->l1, st->flash ? RAMP_ACCENT : RAMP_HINT);
         draw_text(info_buf, SCREEN_W, right - text_width(st->r1), line1, st->r1, st->r1_ramp ? st->r1_ramp : RAMP_TEXT);
-        draw_text(info_buf, SCREEN_W, (SCREEN_W - text_width(st->l2)) / 2, line2, st->l2, RAMP_HINT);
-        goto copy;
+        return;
     }
-
-    if (!st->set_mode) {
-        /* seconds progress bar */
-        int fill = (right - left) * st->dt.second / 59;
-        for (int y = bar_y; y < bar_y + 2; y++)
-            for (int x = left; x < right; x++)
-                info_buf[y * SCREEN_W + x] = (u8)(x - left < fill ? PAL_BAR_FILL : PAL_BAR_TRACK);
-    } else {
-        /* underline the card being edited */
-        int cx = st->set_field == 3 ? CARD0_X : st->set_field == 4 ? CARD1_X : -1;
-        if (cx >= 0)
-            for (int y = bar_y; y < bar_y + 2; y++)
-                for (int x = cx; x < cx + CARD_W; x++)
-                    info_buf[y * SCREEN_W + x] = PAL_ACCENT;
-    }
-
     /* date: YYYY.MM.DD WEEKDAY, edited field in accent colour */
     char part[8];
     int x = left;
@@ -696,11 +677,20 @@ void draw_info(u8 *page, const InfoState *st)
     }
     {   /* a long name scrolls in the room left by the date */
         int avail = right - x - 10;
-        g_info_scroll = text_width(rtxt) > avail;
+        g_info_scroll = text_width(rtxt) > avail ? avail : 0;
         if (g_info_scroll) draw_text_scroll(info_buf, SCREEN_W, right - avail, line1, avail, rtxt, rramp);
         else draw_text(info_buf, SCREEN_W, right - text_width(rtxt), line1, rtxt, rramp);
     }
 
+}
+
+static void info_sun(const InfoState *st)
+{
+    const int left = CARD0_X, right = CARD1_X + CARD_W, line2 = 2;
+    if (st->custom) {
+        draw_text(info_buf, SCREEN_W, (SCREEN_W - text_width(st->l2)) / 2, line2, st->l2, RAMP_HINT);
+        return;
+    }
     if (st->set_mode) {
         const char *h = "B CANCEL   A SAVE";
         draw_text(info_buf, SCREEN_W, (SCREEN_W - text_width(h)) / 2, line2, h, RAMP_HINT);
@@ -736,11 +726,94 @@ void draw_info(u8 *page, const InfoState *st)
         draw_moon(info_buf, SCREEN_W, right - tw - 10, line2 + 6, 5, st->moon_q, st->south);
     }
 
-copy:;
-    u32 *dst = (u32 *)(page + INFO_Y * SCREEN_W);
-    const u32 *src = (const u32 *)info_buf;
-    for (int i = 0; i < INFO_H * SCREEN_W / 4; i++)
-        dst[i] = src[i];
+}
+
+/* Compare the old/new fill boundaries before rendering. Edits, stops and
+ * transitions between bar styles replace the whole underline instead. */
+static int bar_width(const InfoState *s)
+{
+    int w = CARD1_X + CARD_W - CARD0_X;
+    if (s->set_mode) return -1;
+    if (!s->custom) return w * s->dt.second / 59;
+    return s->bar_q < 0 ? -1 : w * s->bar_q / 1000;
+}
+
+static void info_bar(u8 *page, const InfoState *s, const InfoState *old)
+{
+    int left = CARD0_X, right = CARD1_X + CARD_W, w = bar_width(s);
+    int lo = left, hi = right;
+    if (old) {
+        int prev = bar_width(old);
+        if (prev >= 0 && w >= 0) {
+            if (prev == w) return;
+            lo = (left + (prev < w ? prev : w)) & ~3;
+            hi = (left + (prev > w ? prev : w) + 3) & ~3;
+        } else if (prev == w && old->custom == s->custom &&
+                   old->set_mode == s->set_mode && old->set_field == s->set_field) return;
+    } else {
+        info_clear(10);
+    }
+    int cx = s->set_field == 3 ? CARD0_X : (s->custom || s->set_field == 4 ? CARD1_X : -CARD_W);
+    int row = old ? 0 : 2;
+    for (int x = lo; x < hi; ++x) {
+        u8 c = PAL_BG;
+        if (w >= 0) c = x - left < w ? PAL_BAR_FILL : PAL_BAR_TRACK;
+        else if (s->set_mode && x >= cx && x < cx + CARD_W) c = PAL_ACCENT;
+        info_buf[row * SCREEN_W + x] = info_buf[(row + 1) * SCREEN_W + x] = c;
+    }
+    if (old) info_copy(page, INFO_Y + 2, 2, lo, hi);
+    else info_copy(page, INFO_Y, 10, 0, SCREEN_W);
+}
+
+void draw_info_update(u8 *page, const InfoState *st, InfoState *old)
+{
+    const InfoState *p = old && old->dt.year >= 0 ? old : 0;
+    int top = !p || st->alarm_min != p->alarm_min || st->now_min != p->now_min ||
+        st->dst_tag != p->dst_tag || st->mode12 != p->mode12;
+    int mode = !p || st->custom != p->custom || st->set_mode != p->set_mode;
+    int bar = mode || (st->set_mode ? st->set_field != p->set_field :
+        st->custom ? st->bar_q != p->bar_q : st->dt.second != p->dt.second);
+    int date = mode || (st->custom ?
+        st->flash != p->flash || st->r1_ramp != p->r1_ramp ||
+        !same_label(st->l1, p->l1) || !same_label(st->r1, p->r1) :
+        st->dt.year != p->dt.year || st->dt.month != p->dt.month || st->dt.day != p->dt.day ||
+        st->weekday != p->weekday || st->city != p->city || st->set_field != p->set_field ||
+        st->has_rtc != p->has_rtc || (!st->has_rtc && ((st->dt.second ^ p->dt.second) & 1)));
+    int sun = mode || !same_label(st->l2, p->l2) || (!st->custom &&
+        (st->show_hint != p->show_hint || st->mode12 != p->mode12 || st->sun_state != p->sun_state ||
+         st->rise != p->rise || st->set != p->set || st->moon_q != p->moon_q ||
+         st->illum != p->illum || st->south != p->south));
+    if (top) {
+        info_top(st);
+        info_copy(page, 0, TOP_H, 0, SCREEN_W);
+    }
+    if (bar) info_bar(page, st, p);
+    g_info_scroll = 0;
+    if (date) {
+        info_clear(15);
+        info_date(st);
+        info_copy(page, INFO_Y + 10, 15, 0, SCREEN_W);
+    } else if (p->scroll) {
+        int end = CARD1_X + CARD_W, x = end - p->scroll;
+        g_info_scroll = p->scroll;
+        info_clear(SMALL_H);
+        draw_text_scroll(info_buf, SCREEN_W, x, 0, p->scroll, st->city, RAMP_ACCENT);
+        info_copy(page, INFO_Y + 10, SMALL_H, x, end);
+    }
+    if (sun) {
+        info_clear(17);
+        info_sun(st);
+        info_copy(page, INFO_Y + 25, 17, 0, SCREEN_W);
+    }
+    if (old && (top || bar || date || sun)) {
+        *old = *st;
+        old->scroll = g_info_scroll;
+    }
+}
+
+void draw_info(u8 *page, const InfoState *st)
+{
+    draw_info_update(page, st, 0);
 }
 
 void clear_page(u8 *page)

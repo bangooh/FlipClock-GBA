@@ -106,7 +106,7 @@ def check_hands(frame, hour, minute, second):
         assert sum(max(p) < 90 for p in pixels) >= .9 * len(pixels), ("black hand", turns)
 
 
-def test(rom, baseline):
+def test(rom, baseline, four=False):
     # The runner holds a button for four frames. y116 and x116 each take
     # 120 frames. Match baseline timing by idling instead of entering analog.
     # v1.0.2 places analog between Earth and Flip. First L lands on the
@@ -114,7 +114,7 @@ def test(rom, baseline):
     ring = ("165 @start 120 y116 @analog y116 @earth y116 @moon y116 @flip "
             "x116 @moon2 x116 @earth2 x116 @analog2 x116 @end")
     ref = ring.replace("y116 @analog ", "120 ").replace("x116 @analog2 ", "120 ")
-    _, original = boot(baseline, ref)
+    _, original = boot(baseline, ring if four else ref)
     saved, views = boot(rom, ring)
     expected = [ANALOG, GLOBE, MOON, FLIP, MOON, GLOBE, ANALOG, FLIP]
     # Only eight commits. Both 7-slot banks still contain the entire sequence.
@@ -163,23 +163,27 @@ def test(rom, baseline):
     print("PASS Sidebar updates on the next minute with the same seconds angle")
 
     # Create each legacy view in the old ROM, including an explicit flip save.
-    for keys, view in (("y116", GLOBE), ("x116", MOON), ("y116 x116", FLIP)):
+    old_views = [("y116 y116" if four else "y116", GLOBE), ("x116", MOON), ("y116 x116", FLIP)]
+    if four:
+        old_views.append(("y116", ANALOG))
+    for keys, view in old_views:
         old, _ = boot(baseline, "165 " + keys)
         assert latest(old)[1][5] == view
         ref_save, before = boot(baseline, "405 @boot", old)
         new_save, after = boot(rom, "405 @boot", old)
         assert old == ref_save == new_save and before == after, ("legacy cold boot", view)
-    print("PASS Unmodified legacy globe, flip and moon saves reload with the same pixels")
+    print("PASS", len(old_views), "unmodified view saves reload with identical pixels")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("rom", nargs="?", type=Path, default=ROOT / "FlipClock-GBA-v1.0.2.gba")
+    p.add_argument("rom", nargs="?", type=Path, default=ROOT / "FlipClock-GBA-v1.0.3.gba")
     p.add_argument("baseline", nargs="?", type=Path, default=ROOT / "FlipClock-GBA-v1.0.1.gba")
+    p.add_argument("--four", action="store_true", help="baseline already includes the analog view (v1.0.2)")
     args = p.parse_args()
     paths = [f.resolve(strict=True) for f in (args.rom, args.baseline)]
     if not __debug__:
         p.error("Run with Python assertions enabled")
     for path in paths:
         print(path.name, hashlib.sha256(path.read_bytes()).hexdigest())
-    test(*paths)
+    test(*paths, four=args.four)

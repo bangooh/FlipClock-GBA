@@ -1,0 +1,12 @@
+FlipClock-GBA-v1.0.3.gba 5c0252bbd3682d9298c7fba20b11a54a153f96392aa655226fedb97c33947a86
+PASS frozen RTC: seconds bar moves, minute cards match 11:34, 11:35, 11:36
+PASS absent RTC: internal seconds and minutes advance
+PASS polling recovers after a stalled clock returns a fresh reading
+PASS B cancels without any date/time write
+set RTC_WRITE 26 12 15 02 92 35 00 epoch=1797338100 accepted=1
+PASS simulated writable RTC: verified 12:35:00, next minute and cold boot at 12:36
+readonly RTC_WRITE 26 12 15 02 92 35 00 epoch=1797338100 accepted=0
+readonly RTC_WRITE 26 12 15 02 92 35 00 epoch=1797338100 accepted=0
+PASS ignored write: 2 attempts, separate offset status, edited time continues
+date RTC_WRITE 26 12 16 03 11 34 00 epoch=1797420840 accepted=1
+PASS next-day write includes corrected weekday and zero seconds

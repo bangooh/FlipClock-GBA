@@ -1,0 +1,6 @@
+PASS 43,200 alternating-page ticks with identical dial and unchanged labels
+Partial VRAM writes per tick in bytes: average 2031.72, peak 3112
+PASS 4,096 jumps with intermittent full refreshes and arbitrary page order
+PASS 181 latitudes, 2625405 full, 661917 half, rim unchanged; no stray writes
+PASS 181 latitudes, 2625405 full, 661917 half, rim unchanged; no stray writes
+PASS both Earth projections are byte-identical at all 181 latitudes

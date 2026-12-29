@@ -580,25 +580,6 @@ static void field_adjust(DateTime *e, int field, int delta)
     if (e->day > dim) e->day = dim;
 }
 
-static int str_eq(const char *a, const char *b)
-{
-    while (*a && *a == *b) { a++; b++; }
-    return *a == *b;
-}
-
-static int info_equal(const InfoState *a, const InfoState *b)
-{
-    return a->dt.year == b->dt.year && a->dt.month == b->dt.month && a->dt.day == b->dt.day &&
-           a->dt.second == b->dt.second && a->weekday == b->weekday &&
-           a->has_rtc == b->has_rtc && a->set_mode == b->set_mode &&
-           a->set_field == b->set_field && a->show_hint == b->show_hint && a->r1_ramp == b->r1_ramp && a->dst_tag == b->dst_tag && a->scroll == b->scroll &&
-           a->mode12 == b->mode12 && a->city == b->city && a->rise == b->rise &&
-           a->set == b->set && a->sun_state == b->sun_state && a->moon_q / 4 == b->moon_q / 4 &&
-           a->illum == b->illum && a->alarm_min == b->alarm_min && a->now_min == b->now_min && a->custom == b->custom &&
-           a->bar_q == b->bar_q && a->flash == b->flash && str_eq(a->l1, b->l1) &&
-           str_eq(a->r1, b->r1) && str_eq(a->l2, b->l2);
-}
-
 /* key repeat for held direction buttons */
 static int repeat_dir(u16 pressed, u16 keys, u16 neg, u16 pos, int *timer)
 {
@@ -696,6 +677,9 @@ enum { PAGE_UNKNOWN, PAGE_CLOCK, PAGE_OTHER, PAGE_MAP, PAGE_GLOBE, PAGE_TIMER, P
 int main(void)
 {
     REG_WAITCNT = 0x4317;
+    /* Anchor animation phase before the variable-duration Flash scan. The
+     * RTC clock is still anchored separately after its initial read. */
+    timers_start();
 #ifdef FLIPCLOCK_FLASH1M
     fc_open();
 #else
@@ -725,7 +709,6 @@ int main(void)
     s32 raw = dt_to_secs(&initial);
     s32 utc = raw - cfg.rtc_off * 60;
     int rtc_ok = found && clock_convert(cal, raw, cfg.rtc_off, &utc);
-    timers_start();
     mono_tick = REG_TM3CNT_L;
     mono = 0;
     ClockSync sync;
@@ -775,9 +758,10 @@ int main(void)
     int hint_timer = 60 * 10, rep_ud = 0, rep_lr = 0;
     u16 keys_prev = 0;
     int frame_count = 0;
-    int last_second = -1, last_minute = -1;
+    int last_second = -1, last_minute = -1, pause_phase = 0;
     int dirty = 1, pending_flip = 0, first = 1;
     int page_kind[2] = {PAGE_UNKNOWN, PAGE_UNKNOWN};
+    int staged_view = -1; /* owner of the shared bitmap and its two page histories */
     int pal_state = PAGE_MAP;
     int globe_ready = 0;
     int trans = 0, trans_t0 = 0, trans_drawn = 0;  /* view-change screen */
@@ -1277,6 +1261,13 @@ int main(void)
                 if (pressed & KEY_B) sw_popup = sw_state == SW_READY ? 2 : 1;
             }
             if (sw_state == SW_RUN) dirty = 1;
+            if (sw_state == SW_PAUSE) {
+                /* A faster renderer must not change the pause indicator's phase.
+                 * Use the existing monotonic clock across dropped frames. */
+                int phase = (REG_TM2CNT_L >> 13) & 1;
+                if (phase != pause_phase) dirty = 1;
+                pause_phase = phase;
+            }
         }
 
 #ifdef FLIPCLOCK_FLASH1M
@@ -1287,6 +1278,7 @@ int main(void)
         }
 #endif
         /* ---- a view change shows the tabs first, before any slow work for the new view */
+        if (trans || mode != MODE_NORMAL || ringing || cfg.view != staged_view) staged_view = -1;
         if (trans && !trans_drawn && !pending_flip && mode == MODE_NORMAL) {
             int bp = (REG_DISPCNT & 0x0010) ? 0 : 1;
             ui_draw_transition(bp ? VRAM_PAGE1 : VRAM_PAGE0, cfg.view, cfg.view == VIEW_GLOBE ? 0 : -1);
@@ -1393,10 +1385,8 @@ int main(void)
                 nolead = 1;
             }
         }
-        /* the ring timer doesn't show the cards: skip building faces every second, and
-           when the flip view appears, put the current timer values up without a flip */
-        /* faces are only built while the cards are on screen (a face costs a few
-           frames); when they come back they show the current values without a flip */
+        /* Build cards only when visible. Returning to the flip view should
+         * show the current values without animating the time spent away. */
         static int prev_vis;
         int vis = view == VIEW_CLOCK;
         int animate = cards[0].key >= 0 && vis && prev_vis;
@@ -1503,12 +1493,10 @@ int main(void)
                 draw_map(back, &m);
                 page_kind[bp] = PAGE_MAP;
                 astro_compute(&ai, &tide_cur, city, utc, cfg.mode12);
-            } else if (view == VIEW_ANALOG) {
-                draw_analog(back, &ai, frame_count);
-                page_kind[bp] = PAGE_ANALOG;
-            } else if (view == VIEW_ASTRO) {
-                draw_astro(back, &ai);
-                page_kind[bp] = PAGE_OTHER;
+            } else if (view == VIEW_ANALOG || view == VIEW_ASTRO) {
+                draw_place_page(back, &ai, frame_count, bp, view == VIEW_ANALOG, staged_view != view);
+                staged_view = view;
+                page_kind[bp] = view == VIEW_ANALOG ? PAGE_ANALOG : PAGE_OTHER;
             } else {
                 if (page_kind[bp] != PAGE_CLOCK) {
                     clear_page(back);
@@ -1560,7 +1548,7 @@ int main(void)
                 st.custom = 0;
                 st.r1_ramp = 0;
                 st.dst_tag = ai.dst && mode != MODE_ALARMSET;   /* not over the alarm's cards */
-                st.scroll = g_info_scroll ? frame_count / 2 : 0;
+                st.scroll = 0;
                 st.bar_q = -1;
                 st.flash = 0;
                 st.l1[0] = st.r1[0] = st.l2[0] = 0;
@@ -1602,7 +1590,7 @@ int main(void)
                 } else if (mode == MODE_SW) {
                     st.custom = 1;
                     st.bar_q = (int)(sw_e % 6000 / 25 * 25 * 1000 / 6000);
-                    st.flash = sw_state != SW_PAUSE || ((frame_count / 30) & 1);
+                    st.flash = sw_state != SW_PAUSE || pause_phase;
                     sput(st.l1, sw_state == SW_PAUSE ? "PAUSED" : sw_state == SW_MAX ? "MAX" : "STOPWATCH");
                     if (sw_nsplit) {
                         int v = sw_view < 0 || sw_view >= sw_nsplit ? sw_nsplit - 1 : sw_view;
@@ -1625,10 +1613,7 @@ int main(void)
                 } else if (mode == MODE_NORMAL && cfg.info_page) {
                     info_page_text(st.l2, cfg.info_page, &ai, &cfg, utc);
                 }
-                if (!info_equal(&st, &page_info[bp])) {
-                    draw_info(back, &st);
-                    page_info[bp] = st;
-                }
+                draw_info_update(back, &st, &page_info[bp]);
                 /* question box over the cards; the cards are redrawn once it goes */
                 const char *pq = 0, *pk = 0;
                 if (timer_flip && t_confirm) { pq = "STOP THE TIMER"; pk = "B NO   A YES"; }

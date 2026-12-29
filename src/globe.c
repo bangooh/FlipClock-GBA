@@ -2,6 +2,7 @@
  * real sun position, with city lights on the night side. */
 #include "screens.h"
 #include "globe_data.h"
+#include "globe_depth.h"
 #include "globe_relief.h"
 #include "globe_fx.h"
 #include "cos_table.h"
@@ -14,7 +15,7 @@
 #define GX PLACE_X
 #define GY PLACE_Y
 #define GR PLACE_RADIUS
-#define GN 14700                      /* > pi * 68^2 */
+enum { GN = sizeof globe_zq / sizeof globe_zq[0] };
 
 /* palette slots 176..239 (64 colours) */
 enum { G_DAY = 176, G_DIM = 192, G_NIGHT = 208, G_AUR = 221, G_GLOW = 224,
@@ -35,19 +36,14 @@ static void rim_normals(void);
 static int rim_n = -1;
 static int c_ee[3], c_en[3], c_ec[3];
 
-/* Projection tables in ROM: for every whole degree of latitude, the texture
- * row/column and surface normal of each disk pixel with the centre on the
- * prime meridian. Any longitude is the same picture turned about the pole:
- * a column shift for the texture and the sun turned the other way. */
+/* Disk spans and Q14 depths are constant in ROM. Cache the projection for
+ * just the current whole latitude. Longitude only shifts the texture's
+ * columns and turns the sun in the opposite direction. */
 #define PROJ_LATS 181
-static short span_x0[2 * GR + 1], span_n[2 * GR + 1], span_i0[2 * GR + 1];
-static int proj_np;                    /* disk pixels */
 static const u8 *P_row;
 static const u16 *P_col;
 static const signed char (*P_nrm)[3];
-/* built at run time into EWRAM (about 88 KB) for the current whole latitude */
 EWRAM_BSS static u8 h_row[GN]; EWRAM_BSS static u16 h_col[GN]; EWRAM_BSS static signed char h_nrm[GN][3];
-__attribute__((unused)) static int proj_blk(void) { return (proj_np * 6 + 7) & ~3; }
 static float c_lat = 1000, c_lon = 1000;
 
 extern u8 scr[SCREEN_W * SCREEN_H];
@@ -171,9 +167,6 @@ __attribute__((unused)) static int isqrt32(u32 v)
     return (int)r;
 }
 
-static u16 recip16[1025];          /* 65536 / i, for division-free atan */
-static short xq[2 * GR + 1];        /* screen offset -> Q14 */
-
 static inline __attribute__((always_inline)) int isqrt_fast(u32 v)
 {
     u32 r = 0, b = 1u << 28;
@@ -186,111 +179,56 @@ static inline __attribute__((always_inline)) int isqrt_fast(u32 v)
     return (int)r;
 }
 
-/* one projected pixel: texture row/col and normal for screen offset (x, y), Q14 */
-static inline __attribute__((always_inline)) void proj_pxz(int x, int y, int z, const int *ec, const int *ee, const int *en,
-                                                        const u16 *rc, const unsigned char *asr, const unsigned short *at,
-                                                        u8 *rows, u16 *cols, signed char (*nrm)[3], int n)
+/* Texture coordinates and surface normal for a Q14 Earth-space point. */
+static inline __attribute__((always_inline)) void project_pixel(int n, int P0, int P1, int P2)
 {
-    int P0 = (int)(((s32)z * ec[0] + (s32)x * ee[0] + (s32)y * en[0]) >> 14);
-    int P1 = (int)(((s32)z * ec[1] + (s32)x * ee[1] + (s32)y * en[1]) >> 14);
-    int P2 = (int)(((s32)z * ec[2] + (s32)x * ee[2] + (s32)y * en[2]) >> 14);
     int pz = P2 > 16384 ? 16384 : P2 < -16384 ? -16384 : P2;
-    rows[n] = asr[(pz + 16384) >> 5];
+    h_row[n] = asin_row[(pz + 16384) >> 5];
     int ax = P0 < 0 ? -P0 : P0, ay = P1 < 0 ? -P1 : P1, ang;
     if (ax >= ay) {
         int i = ax >> 4;
-        int t = i ? (ay * rc[i]) >> 10 : 0;
-        ang = at[t > 1024 ? 1024 : t];
+        int t = i ? (ay * recip16[i]) >> 10 : 0;
+        ang = atan64[t > 1024 ? 1024 : t];
     } else {
         int i = ay >> 4;
-        int t = i ? (ax * rc[i]) >> 10 : 0;
-        ang = 90 * 64 - at[t > 1024 ? 1024 : t];
+        int t = i ? (ax * recip16[i]) >> 10 : 0;
+        ang = 90 * 64 - atan64[t > 1024 ? 1024 : t];
     }
     if (P0 < 0) ang = 180 * 64 - ang;
     if (P1 < 0) ang = -ang;
     int col = ((ang + 180 * 64) * 1365) >> 16;   /* /48 */
-    cols[n] = (u16)(col > GTEX_W - 1 ? GTEX_W - 1 : col < 0 ? 0 : col);
+    h_col[n] = (u16)(col > GTEX_W - 1 ? GTEX_W - 1 : col < 0 ? 0 : col);
     int v0 = P0 >> 7, v1 = P1 >> 7, v2 = P2 >> 7;
-    nrm[n][0] = (signed char)(v0 > 127 ? 127 : v0 < -127 ? -127 : v0);
-    nrm[n][1] = (signed char)(v1 > 127 ? 127 : v1 < -127 ? -127 : v1);
-    nrm[n][2] = (signed char)(v2 > 127 ? 127 : v2 < -127 ? -127 : v2);
+    h_nrm[n][0] = (signed char)(v0 > 127 ? 127 : v0 < -127 ? -127 : v0);
+    h_nrm[n][1] = (signed char)(v1 > 127 ? 127 : v1 < -127 ? -127 : v1);
+    h_nrm[n][2] = (signed char)(v2 > 127 ? 127 : v2 < -127 ? -127 : v2);
 }
 
-static inline __attribute__((always_inline)) void proj_px(int x, int y, const int *ec, const int *ee, const int *en,
-                                                       const u16 *rc, const unsigned char *asr, const unsigned short *at,
-                                                       u8 *rows, u16 *cols, signed char (*nrm)[3], int n)
+/* At longitude zero the east vector is (0,1,0), so only the y/z pair
+ * rotates. Keep y products at Q28 until the final shift, as in set_view.
+ * During a turn, visit every second pixel relative to each row's left edge.
+ * Its index in globe_zq is always the index used by the full-size shader. */
+IWRAM_CODE static void build_rows(int c, int s, int step)
 {
-    s32 r2 = x * x + y * y;
-    if (r2 > 16384 * 16384) r2 = 16384 * 16384;
-    proj_pxz(x, y, isqrt_fast((u32)(16384 * 16384 - r2)), ec, ee, en, rc, asr, at, rows, cols, nrm, n);
-}
-
-/* sphere depth of the half-resolution pixels: the same for every view */
-#define ZQ_N ((GR + 1) * (GR + 1) + 64)
-static u16 zq[ZQ_N];
-static int zq_ready;
-
-/* half resolution for the turn animation: only the pixels the 2x2 render reads
-   (even rows and columns of each span), into the same layout */
-__attribute__((unused)) IWRAM_CODE static void build_rows_half(const int *ec, const int *ee, const int *en, const short *xqt,
-                                       const u16 *rc, const unsigned char *asr, const unsigned short *at,
-                                       u8 *rows, u16 *cols, signed char (*nrm)[3], const short *sn,
-                                       const short *si0, int r0, int r1)
-{
-    int k = 0;
-    for (int r = 0; r < r0; r += 2) k += (sn[r] + 1) >> 1;
-    for (int r = r0; r < r1; r += 2) {
-        int dy = r - GR, w = (sn[r] - 1) >> 1, n = si0[r];
-        int y = -xqt[dy + GR];
-        for (int i = 0; i < sn[r]; i += 2, k++) {
-            int x = xqt[i - w + GR];
-            if (!zq_ready) {
-                s32 r2 = x * x + y * y;
-                if (r2 > 16384 * 16384) r2 = 16384 * 16384;
-                zq[k] = (u16)isqrt_fast((u32)(16384 * 16384 - r2));
-            }
-            proj_pxz(x, y, zq[k], ec, ee, en, rc, asr, at, rows, cols, nrm, n + i);
+    for (int r = 0; r <= 2 * GR; r += step) {
+        int n = span_i0[r], count = span_n[r], start = GR - (count >> 1);
+        int y = -xq[r], ys = y * s, yc = y * c;
+        for (int i = 0; i < count; i += step) {
+            int z = globe_zq[n + i];
+            project_pixel(n + i, (z * c - ys) >> 14, xq[start + i], (z * s + yc) >> 14);
         }
     }
-    if (r1 > 2 * GR) zq_ready = 1;
 }
 
-/* inner loop of the projection: ARM code in IWRAM, no calls, no divides */
-__attribute__((unused)) IWRAM_CODE static int build_rows(const int *ec, const int *ee, const int *en, const short *xqt,
-                                  const u16 *rc, const unsigned char *asr, const unsigned short *at,
-                                  u8 *rows, u16 *cols, signed char (*nrm)[3], short *sx0, short *sn, short *si0,
-                                  int dy0, int dy1, int n)
+static void build_latitude(int li, int half)
 {
-    for (int dy = dy0; dy < dy1; dy++) {
-        int w = isqrt_fast((u32)(GR * GR - dy * dy));
-        sx0[dy + GR] = (short)(GX - w);
-        sn[dy + GR] = (short)(2 * w + 1);
-        si0[dy + GR] = (short)n;
-        int y = -xqt[dy + GR];
-        for (int dx = -w; dx <= w; dx++) {
-            proj_px(xqt[dx + GR], y, ec, ee, en, rc, asr, at, rows, cols, nrm, n);
-            n++;
-        }
-    }
-    return n;
-}
-
-static void set_view(float lat, float lon);
-__attribute__((unused)) static void build_projection(float lat, float lon)
-{
-    set_view(lat, lon);
+    float a = (float)(li - 90) * 0.0174533f;
+    build_rows((int)(cosf(a) * 16384), (int)(sinf(a) * 16384), half ? 2 : 1);
 }
 
 /* view basis for a centre (lat, lon): c_ec towards us, c_ee east, c_en north */
 static void set_view(float lat, float lon)
 {
-    static int ready;
-    if (!ready) {
-        recip16[0] = 0;
-        for (int i = 1; i <= 1024; i++) recip16[i] = (u16)(i == 1 ? 65535 : 65536 / i);
-        for (int d = -GR; d <= GR; d++) xq[d + GR] = (short)(d * 16384 / GR);
-        ready = 1;
-    }
     float la = lat * 0.0174533f, lo = lon * 0.0174533f;
     int ec[3] = {(int)(cosf(la) * cosf(lo) * 16384), (int)(cosf(la) * sinf(lo) * 16384), (int)(sinf(la) * 16384)};
     int ee[3] = {(int)(-sinf(lo) * 16384), (int)(cosf(lo) * 16384), 0};
@@ -300,39 +238,17 @@ static void set_view(float lat, float lon)
     rim_normals();
 }
 
-static void spans_init(void)
-{
-    if (proj_np) return;
-    int n = 0;
-    for (int dy = -GR; dy <= GR; dy++) {
-        int w = isqrt32((u32)(GR * GR - dy * dy));
-        span_x0[dy + GR] = (short)(GX - w);
-        span_n[dy + GR] = (short)(2 * w + 1);
-        span_i0[dy + GR] = (short)n;
-        n += 2 * w + 1;
-    }
-    proj_np = n;
-}
-
 /* point the shader at the table for this latitude: built when the whole
    latitude changes (longitude is a column shift). While turning only the
    pixels the half-resolution render reads are built. */
 static void proj_select(float lat, int half)
 {
-    spans_init();
     int li = (int)(lat + (lat < 0 ? -0.5f : 0.5f)) + 90;
     if (li < 0) li = 0;
     if (li > PROJ_LATS - 1) li = PROJ_LATS - 1;
     static int built = -1, built_half;
     if (built != li || (built_half && !half)) {
-        int s0 = c_ee[0], s1 = c_ee[1], s2 = c_ee[2], e0 = c_en[0], e1 = c_en[1], e2 = c_en[2], q0 = c_ec[0], q1 = c_ec[1], q2 = c_ec[2];
-        set_view((float)(li - 90), 0);
-        if (half)
-            build_rows_half(c_ec, c_ee, c_en, xq, recip16, asin_row, atan64, h_row, h_col, h_nrm, span_n, span_i0, 0, 2 * GR + 1);
-        else
-            build_rows(c_ec, c_ee, c_en, xq, recip16, asin_row, atan64, h_row, h_col, h_nrm, span_x0, span_n, span_i0, -GR, GR + 1, 0);
-        c_ee[0] = s0; c_ee[1] = s1; c_ee[2] = s2; c_en[0] = e0; c_en[1] = e1; c_en[2] = e2; c_ec[0] = q0; c_ec[1] = q1; c_ec[2] = q2;
-        rim_normals();
+        build_latitude(li, half);
         built = li; built_half = half;
     }
     P_row = h_row; P_col = h_col; P_nrm = (const signed char (*)[3])h_nrm;
@@ -342,18 +258,16 @@ static void proj_select(float lat, int half)
 /* tools: write the tables (rows, pad, cols, normals, pad per latitude) */
 int globe_proj_dump(void *out_file)
 {
-    spans_init();
-    int blk = proj_blk();
+    int blk = (GN * 6 + 7) & ~3;
     static u8 buf[GN * 6 + 8];
     for (int li = 0; li < PROJ_LATS; li++) {
-        set_view((float)(li - 90), 0);
-        build_rows(c_ec, c_ee, c_en, xq, recip16, asin_row, atan64, h_row, h_col, h_nrm, span_x0, span_n, span_i0, -GR, GR + 1, 0);
+        build_latitude(li, 0);
         for (int i = 0; i < blk; i++) buf[i] = 0;
         int o = 0;
-        for (int i = 0; i < proj_np; i++) buf[o++] = h_row[i];
+        for (int i = 0; i < GN; i++) buf[o++] = h_row[i];
         o = (o + 1) & ~1;
-        for (int i = 0; i < proj_np; i++) { buf[o++] = (u8)(h_col[i] & 255); buf[o++] = (u8)(h_col[i] >> 8); }
-        for (int i = 0; i < proj_np; i++) for (int k = 0; k < 3; k++) buf[o++] = (u8)h_nrm[i][k];
+        for (int i = 0; i < GN; i++) { buf[o++] = (u8)(h_col[i] & 255); buf[o++] = (u8)(h_col[i] >> 8); }
+        for (int i = 0; i < GN; i++) for (int k = 0; k < 3; k++) buf[o++] = (u8)h_nrm[i][k];
         fwrite(buf, 1, blk, (FILE *)out_file);
     }
     return blk;
@@ -1210,82 +1124,39 @@ static int globe_step_inner(void)
 }
 
 /* The dial and Earth show exactly the same selected-place information. */
-static void draw_place_info(const AstroInfo *a, int analog)
+static void place_time(const AstroInfo *a)
 {
     char t[24];
-    if (g_alarm_min >= 0) draw_alarm_tag(scr, SCREEN_W, 8, analog ? 0 : 4, g_alarm_min, a->mode12);
-    /* info column, right aligned */
-    {
-        int lm = a->local.hour * 60 + a->local.minute;
-        fmt_hm(t, lm, a->mode12, 0);
-        int xr = 232;
-        if (a->mode12) {
-            const char *ap = lm >= 720 ? "PM" : "AM";
-            draw_text(scr, SCREEN_W, xr - text_width(ap), 13, ap, RAMP_HINT);
-            xr -= text_width(ap) + 3;
-        }
-        draw_med(scr, SCREEN_W, xr - med_width(t), 6, t, RAMP_WHITE);
-        if (a->dst)                          /* small "DST" on the time's baseline, like AM / PM */
-            draw_text(scr, SCREEN_W, xr - med_width(t) - 4 - text_width("DST"), 13, "DST", RAMP_HINT);
+    int lm = a->local.hour * 60 + a->local.minute;
+    fmt_hm(t, lm, a->mode12, 0);
+    int xr = 232;
+    if (a->mode12) {
+        const char *ap = lm >= 720 ? "PM" : "AM";
+        draw_text(scr, SCREEN_W, xr - text_width(ap), 13, ap, RAMP_HINT);
+        xr -= text_width(ap) + 3;
     }
-    {
-        char *q = t;
-        const char *m = MON[a->local.month - 1];            /* DEC 4 FRI */
-        while (*m) *q++ = *m++;
-        *q++ = ' ';
-        if (a->local.day >= 10) *q++ = (char)('0' + a->local.day / 10);
-        *q++ = (char)('0' + a->local.day % 10);
-        *q++ = ' ';
-        const char *w = WDAY[weekday(a->local.year, a->local.month, a->local.day)];
-        while (*w) *q++ = *w++;
-        *q = 0;
-        tr(29, t, RAMP_TEXT);
-    }
-    int yy = 57;                                       /* next free row under the name */
-    /* Short names are static; long names are composited at the presentation phase. */
-    if (text_width(a->city->name) <= NM_W) {
-        tr(43, a->city->name, RAMP_ACCENT);
-        nm_pend = 0;
-    } else {
-        for (int y = 0; y < NM_H; y++)
-            for (int x = 0; x < NM_W; x++) nm_bg_pend[y * NM_W + x] = scr[(NM_Y + y) * SCREEN_W + NM_X + x];
-        nm_pend = a->city->name;
-    }
-    if (a->city->kind != KIND_CITY) {
-        /* The full fishing label extends two pixels into the white dial. */
-        const char *fish = analog ? "FISHING" : "FISHING SPOT";
-        tr(yy, a->city->kind == KIND_SURF ? "SURF SPOT" : fish, RAMP_HINT);
-        yy += 14;
-    }
-    {                                                  /* moon phase under the name */
-        char *q = t;
-        int v = a->illum;
-        if (v >= 100) *q++ = '1';
-        if (v >= 10) *q++ = (char)('0' + (v / 10) % 10);
-        *q++ = (char)('0' + v % 10);
-        *q++ = '%';
-        *q = 0;
-        tr(yy + 1, t, RAMP_TEXT);
-        draw_moon(scr, SCREEN_W, 232 - text_width(t) - 10, yy + 5, 6, a->moon_q, a->city->lat < 0);
-        yy += 17;
-    }
-    /* sunrise and sunset along the bottom: icon, label left, time right */
-    if (a->sun.state == SUN_NORMAL) {
-        char t2[16];
-        fmt_hm(t, a->sun.rise, a->mode12, 1);
-        fmt_hm(t2, a->sun.set, a->mode12, 1);
-        int wt = text_width(t) > text_width(t2) ? text_width(t) : text_width(t2);
-        int lx = 232 - wt - 8 - text_width("RISE");     /* labels in one column, clear of the times */
-        if (lx > 160) lx = 160;
-        for (int k = 0; k < 2; k++) {
-            int y = 135 + k * 14;
-            draw_sun_icon(scr, SCREEN_W, lx - 15, y, k == 0);   /* horizon on the text baseline */
-            draw_text(scr, SCREEN_W, lx, y, k ? "SET" : "RISE", RAMP_HINT);
-            tr(y, k ? t2 : t, RAMP_TEXT);
-        }
-    } else {
-        tr(149, a->sun.state == SUN_ALWAYS_UP ? "MIDNIGHT SUN" : "POLAR NIGHT", RAMP_TEXT);
-    }
+    draw_med(scr, SCREEN_W, xr - med_width(t), 6, t, RAMP_WHITE);
+    if (a->dst)                          /* small "DST" on the time's baseline, like AM / PM */
+        draw_text(scr, SCREEN_W, xr - med_width(t) - 4 - text_width("DST"), 13, "DST", RAMP_HINT);
+}
+
+static void place_moon(const AstroInfo *a, int yy)
+{
+    char t[24];
+    char *q = t;
+    int v = a->illum;
+    if (v >= 100) *q++ = '1';
+    if (v >= 10) *q++ = (char)('0' + (v / 10) % 10);
+    *q++ = (char)('0' + v % 10);
+    *q++ = '%';
+    *q = 0;
+    tr(yy + 1, t, RAMP_TEXT);
+    draw_moon(scr, SCREEN_W, 232 - text_width(t) - 10, yy + 5, 6, a->moon_q, a->city->lat < 0);
+}
+
+static void place_tide(const AstroInfo *a, int yy)
+{
+    char t[24];
     if (a->city->coastal && a->tide) {
         const Tide *td = a->tide;
         if (td->real) {
@@ -1315,7 +1186,61 @@ static void draw_place_info(const AstroInfo *a, int analog)
             tr(yy, "TIDE EST", RAMP_HINT);
         }
     }
+}
 
+static void draw_place_info(const AstroInfo *a, int analog)
+{
+    char t[24];
+    if (g_alarm_min >= 0) draw_alarm_tag(scr, SCREEN_W, 8, analog ? 0 : 4, g_alarm_min, a->mode12);
+    place_time(a);
+    {
+        char *q = t;
+        const char *m = MON[a->local.month - 1];            /* DEC 4 FRI */
+        while (*m) *q++ = *m++;
+        *q++ = ' ';
+        if (a->local.day >= 10) *q++ = (char)('0' + a->local.day / 10);
+        *q++ = (char)('0' + a->local.day % 10);
+        *q++ = ' ';
+        const char *w = WDAY[weekday(a->local.year, a->local.month, a->local.day)];
+        while (*w) *q++ = *w++;
+        *q = 0;
+        tr(29, t, RAMP_TEXT);
+    }
+    int yy = 57;                                       /* next free row under the name */
+    /* Short names are static; long names are composited at the presentation phase. */
+    if (text_width(a->city->name) <= NM_W) {
+        tr(43, a->city->name, RAMP_ACCENT);
+        nm_pend = 0;
+    } else {
+        for (int y = 0; y < NM_H; y++)
+            for (int x = 0; x < NM_W; x++) nm_bg_pend[y * NM_W + x] = scr[(NM_Y + y) * SCREEN_W + NM_X + x];
+        nm_pend = a->city->name;
+    }
+    if (a->city->kind != KIND_CITY) {
+        /* The full fishing label extends two pixels into the white dial. */
+        const char *fish = analog ? "FISHING" : "FISHING SPOT";
+        tr(yy, a->city->kind == KIND_SURF ? "SURF SPOT" : fish, RAMP_HINT);
+        yy += 14;
+    }
+    place_moon(a, yy);
+    /* sunrise and sunset along the bottom: icon, label left, time right */
+    if (a->sun.state == SUN_NORMAL) {
+        char t2[16];
+        fmt_hm(t, a->sun.rise, a->mode12, 1);
+        fmt_hm(t2, a->sun.set, a->mode12, 1);
+        int wt = text_width(t) > text_width(t2) ? text_width(t) : text_width(t2);
+        int lx = 232 - wt - 8 - text_width("RISE");     /* labels in one column, clear of the times */
+        if (lx > 160) lx = 160;
+        for (int k = 0; k < 2; k++) {
+            int y = 135 + k * 14;
+            draw_sun_icon(scr, SCREEN_W, lx - 15, y, k == 0);   /* horizon on the text baseline */
+            draw_text(scr, SCREEN_W, lx, y, k ? "SET" : "RISE", RAMP_HINT);
+            tr(y, k ? t2 : t, RAMP_TEXT);
+        }
+    } else {
+        tr(149, a->sun.state == SUN_ALWAYS_UP ? "MIDNIGHT SUN" : "POLAR NIGHT", RAMP_TEXT);
+    }
+    place_tide(a, yy + 17);
 }
 
 /* ---- map pin: an orange teardrop (head circle plus the cone of its tangents to
@@ -1392,6 +1317,46 @@ void draw_analog(u8 *page, const AstroInfo *a, int frame)
     analog_face(scr, &a->local);
     draw_place_info(a, 1);
     present_place(page, frame);
+}
+
+/* The time band starts to the right of the upper dial arc. The two
+ * lower bands begin beyond the dial's rightmost pixel, even on the
+ * equator. All writes to the hidden page are aligned halfwords. */
+static void analog_band(u8 *page, int x, int y, int h)
+{
+    for (int r = y; r < y + h; ++r) {
+        int pos = r * SCREEN_W + x;
+        u16 *d = (u16 *)(page ? page + pos : scr + pos);
+        const u16 *s = (const u16 *)(scr + pos);
+        for (int i = 0; i < (236 - x) / 2; ++i) d[i] = page ? s[i] : ANALOG_BLACK * 0x101;
+    }
+}
+
+void analog_page(u8 *page, const AstroInfo *a, int frame, int bp, int full, int minute, int lunar)
+{
+    analog_update(scr, page, &a->local, bp, full);
+    if (full) {
+        draw_place_info(a, 1);
+        present_place(page, frame);
+        return;
+    }
+    int yy = a->city->kind == KIND_CITY ? 57 : 71;
+    if (minute) {
+        analog_band(0, 120, 6, 19);
+        place_time(a);
+        analog_band(page, 120, 6, 19);
+        if (a->city->coastal && a->tide && a->tide->real) {
+            analog_band(0, 146, yy + 17, 12);
+            place_tide(a, yy + 17);
+            analog_band(page, 146, yy + 17, 12);
+        }
+    }
+    if (lunar) {
+        analog_band(0, 146, yy - 1, 15);
+        place_moon(a, yy);
+        analog_band(page, 146, yy - 1, 15);
+    }
+    globe_name(page, frame & ~1);
 }
 
 void globe_present(u8 *page, int frame)

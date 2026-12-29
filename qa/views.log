@@ -1,0 +1,9 @@
+PASS L and R rings, eight saved IDs and all three legacy screens
+PASS Analog dial, minute ticks, and flat sidebar with Globe time, date, city, moon and sun
+PASS Analog cold boot, START/B return, unchanged sidebar and flash, second hand [11.02, 11.97, 13.01, 15.0]
+PASS Sidebar updates on the next minute with the same seconds angle
+PASS 4 unmodified view saves reload with identical pixels
+PASS 16 RGB captures across minute and 10-minute boundaries, view 4
+PASS 16 RGB captures across minute and 10-minute boundaries, view 2
+PASS 16 RGB captures across minute and 10-minute boundaries, view 1
+PASS monotonic PAUSED indicator, unchanged digits and Flash after reboot

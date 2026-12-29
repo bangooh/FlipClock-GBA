@@ -1,0 +1,25 @@
+{
+  "rom": "FlipClock-GBA-v1.0.3.gba",
+  "sha256": "5c0252bbd3682d9298c7fba20b11a54a153f96392aa655226fedb97c33947a86",
+  "mode": "flash",
+  "save_size": 131088,
+  "save_non_ff": 144,
+  "prefix": "464352310100000016937c81ffffff5a",
+  "bad_flash_write_count": 0,
+  "checks": {
+    "boot_nonblank": true,
+    "menu_opened": true,
+    "format_toggled": true,
+    "city_list_changed": true,
+    "clock_changed": true,
+    "save_written": true,
+    "cold_boot_clock_matches": true,
+    "cold_boot_settings_match": true,
+    "rtc_advanced": true,
+    "alarm_on_at_boot": true,
+    "alarm_mode_restored": true,
+    "timer_paused_restored": true,
+    "stopwatch_paused_restored": true
+  },
+  "passed": true
+}

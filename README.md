@@ -2,15 +2,15 @@
 
 I made FlipClock-GBA because I wanted to use my Game Boy Advance in everyday life, even when I wasn't playing games. It turns the GBA into a desk clock with a world clock, a daily alarm, a countdown timer, and a stopwatch.
 
-**[v1.0.2](https://github.com/bangooh/FlipClock-GBA/releases/tag/v1.0.2)** adds an analog clock between Earth and Flip Clock. Press **R** from Earth or **L** from Flip Clock to open it. Press **START** to check the version at the bottom of the menu.
+**[v1.0.3](https://github.com/bangooh/FlipClock-GBA/releases/tag/v1.0.3)** reduces the work needed to update all four views. The analog clock now redraws just the moving hands on a typical tick. Flip Clock updates the changing part of its seconds bar, and scrolling a city name leaves the tide graph in place. Press **START** to check the version at the bottom of the menu.
 
-Use `FlipClock-GBA-v1.0.2.gba` or [build it from source](#build-and-test). The same ROM supports the EZ-FLASH Omega Definitive Edition B (EZODE-B) and compatible dedicated RTC cartridges. It can save a time correction when the cartridge clock can be read but ignores time changes. The clock covers 629 cities and places, with sunrise, sunset, lunar information, and coastal tides. A new save starts in **Seoul (UTC+9)**.
+[Download FlipClock-GBA-v1.0.3.gba](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.3/FlipClock-GBA-v1.0.3.gba) · [Google Drive mirror](https://drive.google.com/file/d/1EfhJIzABrkuzxSkovwUYvvpsNBbmsVNC/view?usp=drivesdk) · [User guide (PDF)](docs/FlipClock-GBA-User-Guide.pdf) · [SHA-256](FlipClock-GBA-SHA256.txt) · [Benchmarks and tests](qa/README.md)
 
-[Download FlipClock-GBA-v1.0.2.gba](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.2/FlipClock-GBA-v1.0.2.gba) · [Google Drive mirror](https://drive.google.com/file/d/1genXbErkPrx31FQpPALZaK7CAComZAdE/view?usp=sharing) · [User guide (PDF)](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.2/FlipClock-GBA-User-Guide.pdf) · [SHA-256](https://github.com/bangooh/FlipClock-GBA/releases/download/v1.0.2/FlipClock-GBA-SHA256.txt)
+The same ROM supports the EZ-FLASH Omega Definitive Edition B (EZODE-B) and compatible dedicated RTC cartridges. It can save a time correction when the cartridge clock can be read but ignores time changes. The clock covers 629 cities and places, with sunrise, sunset, lunar information, and coastal tides. A new save starts in **Seoul (UTC+9)**.
 
-> **Upgrading from v1.0.1?** Back up your save. The 128 KiB Flash format is unchanged. If your flashcart matches saves by ROM name, copy the existing save under the new ROM’s base name and keep the original.
+> **Upgrading from v1.0.1 or v1.0.2?** Back up your 128 KiB Flash save. If your flashcart matches saves by filename, copy the save as `FlipClock-GBA-v1.0.3.sav` and keep the original.
 >
-> **Upgrading from v1.0.0?** Keep a backup of your old ROM and save. Start fresh with v1.0.2 because the 32 KiB SRAM format cannot be imported.
+> **Upgrading from v1.0.0?** Keep your old ROM and save together. Start fresh with v1.0.3 because the 32 KiB SRAM save cannot be imported.
 
 ## Getting started
 
@@ -26,7 +26,7 @@ Use `FlipClock-GBA-v1.0.2.gba` or [build it from source](#build-and-test). The s
 
 FlipClock selects the time-setting method automatically. A direct write can change the cartridge clock used by other software. If you change the kernel clock separately or move a save to another cartridge, set the time again in FlipClock.
 
-The two RTC behaviors were tested in mGBA with simulated hardware. Physical testing of v1.0.2 on both cartridge types is still pending.
+The two RTC behaviors were tested in mGBA with simulated hardware. Physical testing of v1.0.3 on both cartridge types is still pending.
 
 ## Screens
 
@@ -103,7 +103,7 @@ Press **A** to start, pause, or resume. **R** records a split (up to 99). Use Up
 
 ## Saves and power-off behavior
 
-FlipClock saves changes to settings and timer or stopwatch state in 128 KiB Flash. It alternates between two banks, checks each record before committing it, and can fall back to an earlier valid record if the latest one is damaged. The v1.0.1 and Analog R2 builds use the same 128 KiB Flash save format.
+FlipClock saves changes to settings and timer or stopwatch state in 128 KiB Flash. It alternates between two banks, checks each record before committing it, and can fall back to an earlier valid record if the latest one is damaged. The v1.0.1 and v1.0.2 releases use the same 128 KiB Flash save format.
 
 A running timer records its end time. A running stopwatch records its start time and prior elapsed time. If the RTC was working when you saved and is still working at startup, both account for time spent powered off. An expired timer shows **TIME UP**. Paused values remain paused.
 
@@ -134,9 +134,9 @@ Install Arm GNU Toolchain (`arm-none-eabi-gcc`, binutils and newlib) and Python 
 sh build.sh
 ```
 
-The standard build produces `FlipClock-GBA-v1.0.2.gba`. For a debug build, run `sh build_dbg.sh`. On Linux, run `sh tools/check_host.sh` with a C compiler to check the dial and sidebar across all 629 locations, scrolling, save and restore behavior, RTC communication, clock synchronization, and the Flash journal.
+The standard build produces `FlipClock-GBA-v1.0.3.gba`. For a debug build, run `sh build_dbg.sh`. On Linux, run `sh tools/check_host.sh` with a C compiler to check the dial and sidebar across all 629 locations, scrolling, save and restore behavior, RTC communication, clock synchronization, and the Flash journal.
 
-To check navigation, hand positions, and existing saves against v1.0.1, build `tests/mgba/run` with the RTC model enabled (`-DFLIP_RTC_MODEL`). With both ROMs in the project root, run `python3 tests/mgba/analog.py`. The script also accepts the v1.0.2 and v1.0.1 ROM paths, in that order.
+For the v1.0.3 comparison against v1.0.2, follow the [validation steps](qa/README.md). To test older saves, build `tests/mgba/run` with the RTC model enabled and run `python3 tests/mgba/analog.py` with the v1.0.3 and v1.0.1 ROM paths in that order.
 
 | Source | Purpose |
 |---|---|

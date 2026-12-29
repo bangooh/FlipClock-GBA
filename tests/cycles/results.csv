@@ -1,0 +1,12 @@
+task,base_cycles,new_cycles,reduction_pct
+P1 first two analog pages,932333.0,748568.0,19.71
+P1 analog seconds,945426.6,189948.8,79.91
+P2 exact 15 to 17 seconds,351037.0,5669.0,98.39
+P2 steady seconds,351050.5,5664.9,98.39
+P3 full projection,5536734.6,2529458.0,54.31
+P3 turning projection,1536468.1,647768.4,57.84
+P4 long-name scroll,853191.8,59714.8,93.00
+P4 minute change,846777.1,163099.3,80.74
+P5 minute face,435234.5,38771.3,91.09
+P5 stopwatch digit,39297.1,6179.9,84.27
+P6 cached astro,11091.2,3943.2,64.45

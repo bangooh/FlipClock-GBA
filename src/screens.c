@@ -89,12 +89,9 @@ static void sun_icon(int x, int y, int up) { draw_sun_icon(scr, SCREEN_W, x, y, 
 static u8 moon_cache[61 * 61];
 static int moon_cache_q = -1, moon_cache_s = -1;
 
-void draw_astro(u8 *page, const AstroInfo *a)
+static int astro_header(const AstroInfo *a)
 {
     char t[24];
-    clear();
-
-    int x;
     /* header: city left, local time right; the name is shortened before it reaches
        the alarm (bell + time, or the bell alone) and the time */
     {
@@ -129,7 +126,22 @@ void draw_astro(u8 *page, const AstroInfo *a)
             name_end = draw_text(scr, SCREEN_W, name_end + 5, 6, tag, RAMP_HINT);
         if (aw > 14) draw_alarm_tag(scr, SCREEN_W, name_end + 6, 6, g_alarm_min, a->mode12);
         else if (aw) draw_bell(scr, SCREEN_W, name_end + 6, 6);
+        return nw > room ? room : 0;
     }
+}
+
+enum { gx = 12, gy = 120, gh = 26, gw = TIDE_SAMPLES };
+
+static int tide_y(const Tide *td, int x)
+{
+    int span = td->hmax - td->hmin;
+    if (span < 1) span = 1;
+    return gy + gh - 2 - (td->h[x] - td->hmin) * (gh - 4) / span;
+}
+
+static void astro_sky(const AstroInfo *a)
+{
+    char t[24];
     fill(8, 22, 224, 1, PAL_SEP);
 
     /* moon, cached because it only changes slowly */
@@ -218,14 +230,60 @@ void draw_astro(u8 *page, const AstroInfo *a)
         }
     }
     fill(8, 103, 224, 1, PAL_SEP);
+}
 
-    /* tide graph */
-    const int gx = 12, gy = 120, gh = 26, gw = TIDE_SAMPLES;
+static void astro_graph(const AstroInfo *a)
+{
+    char t[24];
+    const Tide *td = a->tide;
+
+    if (a->sun.state == SUN_NORMAL) {
+        int r = a->sun.rise * gw / 1440, s = a->sun.set * gw / 1440;
+        for (int xx = 0; xx < gw; xx++) {
+            int day = r < s ? (xx >= r && xx < s) : (xx >= r || xx < s);
+            if (day) fill(gx + xx, gy, 1, gh, PAL_PANEL);
+        }
+    } else if (a->sun.state == SUN_ALWAYS_UP) {
+        fill(gx, gy, gw, gh, PAL_PANEL);
+    }
+    for (int h = 0; h <= 24; h += 6) {
+        int xx = gx + h * (gw - 1) / 24;
+        for (int y = gy; y < gy + gh; y += 2) scr[y * SCREEN_W + xx] = PAL_GRID;
+        char *p = t;
+        if (h >= 10) *p++ = (char)('0' + h / 10);
+        *p++ = (char)('0' + h % 10);
+        *p = 0;
+        int tw = text_width(t);
+        int lx = xx - tw / 2;
+        if (lx < gx) lx = gx;
+        if (lx + tw > gx + gw) lx = gx + gw - tw;
+        text(lx, gy + gh + 2, t, RAMP_HINT);
+    }
+
+    if (!a->city->coastal || !td) {
+        const char *m = "INLAND CITY - NO SEA TIDE";
+        text(gx + (gw - text_width(m)) / 2, gy + 7, m, RAMP_HINT);
+    } else {
+        for (int xx = 0; xx < gw; xx++) {
+            int y0 = tide_y(td, xx);
+            u8 bgc = scr[(gy + gh - 1) * SCREEN_W + gx + xx];
+            u8 fc = bgc == PAL_PANEL ? PAL_TIDE_FILL_DAY : PAL_TIDE_FILL;
+            for (int y = y0 + 1; y < gy + gh; y++) scr[y * SCREEN_W + gx + xx] = fc;
+            scr[y0 * SCREEN_W + gx + xx] = PAL_TIDE_LINE;
+        }
+        for (int i = 0; i < td->n_ext; i++) {
+            int ex = td->ext_min[i] * (gw - 1) / 1439;
+            fill(gx + ex, tide_y(td, ex) - (td->ext_high[i] ? 1 : 0), 1, 2, PAL_CITY);
+        }
+    }
+}
+
+static void astro_events(const AstroInfo *a, int now_m)
+{
+    char t[24];
+    int x;
     const Tide *td = a->tide;
     int real = a->city->coastal && td && td->real;
-    int now_m = a->local.hour * 60 + a->local.minute;
-    int now_x = now_m * (gw - 1) / 1439;
-
     x = draw_text(scr, SCREEN_W, 8, 107, "TIDE", RAMP_TEXT);
     if (a->city->coastal && td) {
         if (real) {
@@ -270,55 +328,128 @@ void draw_astro(u8 *page, const AstroInfo *a)
             text_r(232, 107, lv, RAMP_ACCENT);
         }
     }
+}
 
-    if (a->sun.state == SUN_NORMAL) {
-        int r = a->sun.rise * gw / 1440, s = a->sun.set * gw / 1440;
-        for (int xx = 0; xx < gw; xx++) {
-            int day = r < s ? (xx >= r && xx < s) : (xx >= r || xx < s);
-            if (day) fill(gx + xx, gy, 1, gh, PAL_PANEL);
+#ifdef FLIPCLOCK_PROFILE
+unsigned fc_astro_bytes;
+#endif
+static void astro_strip(u8 *page, int x, int y, int w, int h)
+{
+    int x0 = x & ~3, x1 = (x + w + 3) & ~3;
+#ifdef FLIPCLOCK_PROFILE
+    fc_astro_bytes += (x1 - x0) * h;
+#endif
+    for (int r = y; r < y + h; ++r) {
+        const u32 *s = (const u32 *)(scr + r * SCREEN_W);
+        u32 *d = (u32 *)(page + r * SCREEN_W);
+        for (int i = x0 / 4; i < x1 / 4; ++i) d[i] = s[i];
+    }
+}
+
+/* Keep the shared graph free of markers. Restore the hidden page's previous
+ * column from it, then overlay the new marker on a pair of aligned words. */
+static void astro_marker(u8 *page, const Tide *td, int old, int now)
+{
+    int x = gx + now * (gw - 1) / 1439;
+    if (old >= 0) {
+        int prev = gx + old * (gw - 1) / 1439;
+        if (prev != x) astro_strip(page, prev - 1, gy - 2, 3, gh + 2);
+    }
+    int center = tide_y(td, x - gx), start = (x - 1) & ~3;
+    for (int y = gy - 2; y < gy + gh; ++y) {
+        int dot = y >= center - 1 && y <= center + 1;
+        if ((y & 1) && !dot) continue;
+        int pos = y * SCREEN_W + start;
+        u32 words[2];
+        const u32 *source = (const u32 *)(scr + pos);
+        words[0] = source[0];
+        words[1] = source[1];
+        u8 *pixel = (u8 *)words + (x - start);
+        pixel[0] = PAL_ACCENT;
+        if (dot) pixel[-1] = pixel[1] = PAL_ACCENT;
+        u32 *dest = (u32 *)(page + pos);
+        dest[0] = words[0];
+        dest[1] = words[1];
+#ifdef FLIPCLOCK_PROFILE
+        fc_astro_bytes += 8;
+#endif
+    }
+}
+
+static void astro_update(u8 *page, const AstroInfo *a, int old, int now, int *room, int lunar)
+{
+    int sea = a->city->coastal && a->tide;
+    if (old >= 0 && lunar) {
+        fill(0, 23, SCREEN_W, 80, PAL_BG);
+        astro_sky(a);
+        astro_strip(page, 0, 23, SCREEN_W, 80);
+    }
+    if (old < 0) {
+        clear();
+        *room = astro_header(a);
+        astro_sky(a);
+        astro_graph(a);
+        astro_events(a, now);
+        present(page);
+#ifdef FLIPCLOCK_PROFILE
+        fc_astro_bytes += SCREEN_W * SCREEN_H;
+#endif
+    } else if (old != now) {
+        fill(0, 0, SCREEN_W, 22, PAL_BG);
+        *room = astro_header(a);
+        astro_strip(page, 0, 0, SCREEN_W, 22);
+        if (sea) {
+            fill(0, 107, SCREEN_W, 12, PAL_BG);
+            astro_events(a, now);
+            astro_strip(page, 0, 107, SCREEN_W, 12);
         }
-    } else if (a->sun.state == SUN_ALWAYS_UP) {
-        fill(gx, gy, gw, gh, PAL_PANEL);
-    }
-    for (int h = 0; h <= 24; h += 6) {
-        int xx = gx + h * (gw - 1) / 24;
-        for (int y = gy; y < gy + gh; y += 2) scr[y * SCREEN_W + xx] = PAL_GRID;
-        char *p = t;
-        if (h >= 10) *p++ = (char)('0' + h / 10);
-        *p++ = (char)('0' + h % 10);
-        *p = 0;
-        int tw = text_width(t);
-        int lx = xx - tw / 2;
-        if (lx < gx) lx = gx;
-        if (lx + tw > gx + gw) lx = gx + gw - tw;
-        text(lx, gy + gh + 2, t, RAMP_HINT);
-    }
-
-    if (!a->city->coastal || !td) {
-        const char *m = "INLAND CITY - NO SEA TIDE";
-        text(gx + (gw - text_width(m)) / 2, gy + 7, m, RAMP_HINT);
     } else {
-        int span = td->hmax - td->hmin;
-        if (span < 1) span = 1;
-#define TIDE_Y(v) (gy + gh - 2 - ((v) - td->hmin) * (gh - 4) / span)
-        for (int xx = 0; xx < gw; xx++) {
-            int y0 = TIDE_Y(td->h[xx]);
-            u8 bgc = scr[(gy + gh - 1) * SCREEN_W + gx + xx];
-            u8 fc = bgc == PAL_PANEL ? PAL_TIDE_FILL_DAY : PAL_TIDE_FILL;
-            for (int y = y0 + 1; y < gy + gh; y++) scr[y * SCREEN_W + gx + xx] = fc;
-            scr[y0 * SCREEN_W + gx + xx] = PAL_TIDE_LINE;
+        if (*room) {
+            fill(8, 6, *room, 12, PAL_BG);
+            draw_text_scroll(scr, SCREEN_W, 8, 6, *room, a->city->name, RAMP_ACCENT);
+            astro_strip(page, 8, 6, *room, 12);
         }
-        for (int i = 0; i < td->n_ext; i++) {
-            int ex = td->ext_min[i] * (gw - 1) / 1439;
-            fill(gx + ex, TIDE_Y(td->h[ex]) - (td->ext_high[i] ? 1 : 0), 1, 2, PAL_CITY);
-        }
-        for (int y = gy - 2; y < gy + gh; y += 2) scr[y * SCREEN_W + gx + now_x] = PAL_ACCENT;
-        int ny = TIDE_Y(td->h[now_x]);
-        fill(gx + now_x - 1, ny - 1, 3, 3, PAL_ACCENT);
-#undef TIDE_Y
+        return;
     }
+    if (sea) astro_marker(page, a->tide, old, now);
+}
 
-    present(page);
+void draw_astro(u8 *page, const AstroInfo *a)
+{
+    int room;
+    astro_update(page, a, -1, a->local.hour * 60 + a->local.minute, &room, 0);
+}
+
+void draw_place_page(u8 *page, const AstroInfo *a, int frame, int bp, int analog, int reset)
+{
+    /* The location and day key the static background. The clock and lunar
+     * panels use per-page stamps so neither can invalidate the tide graph. */
+    static struct {
+        const City *city;
+        const Tide *tide;
+        int day, offset, dst, mode12, alarm, analog, lunar[2];
+        int minute[2], staged_min, room;
+    } cache;
+    int day = a->local.year * 400 + a->local.month * 32 + a->local.day;
+    int now = a->local.hour * 60 + a->local.minute;
+    int age = analog ? 0 : (int)(a->moon_age * 10.0f + 0.5f);
+    int lunar = (age * 101 + a->illum) * 1000 + a->moon_q;
+    if (reset || cache.city != a->city || cache.tide != a->tide || cache.day != day ||
+        cache.offset != a->offset || cache.dst != a->dst || cache.mode12 != a->mode12 ||
+        cache.alarm != g_alarm_min || cache.analog != analog) {
+        cache.city = a->city; cache.tide = a->tide; cache.day = day;
+        cache.offset = a->offset; cache.dst = a->dst; cache.mode12 = a->mode12;
+        cache.alarm = g_alarm_min; cache.analog = analog;
+        cache.minute[0] = cache.minute[1] = cache.staged_min = -1;
+    }
+    int prev = cache.minute[bp];
+    /* After a time adjustment the staging area may contain a different minute. */
+    if (now == prev && cache.staged_min != now) prev = -1;
+    int moon_changed = cache.lunar[bp] != lunar;
+    if (analog) analog_page(page, a, frame, bp, prev < 0, prev != now, moon_changed);
+    else astro_update(page, a, prev, now, &cache.room, moon_changed);
+    cache.lunar[bp] = lunar;
+    cache.minute[bp] = cache.staged_min = now;
 }
 
 /* -------------------------------------------------------------- map view */
@@ -539,19 +670,22 @@ void astro_compute(AstroInfo *a, Tide *tide, int city, s32 utc, int mode12)
     a->sun = c_sun;
     a->moon_rise = slot[si].mrise;
     a->moon_set = slot[si].mset;
-    /* moon phase moves slowly and costs ~45 soft-float trig calls: cache 10 min */
+    /* Phase and illumination share one UTC bucket. Age continues to advance. */
     static s32 m_key = (s32)0x80000000;
-    static float m_age, m_frac;
+    static float m_age;
+    static int phase, lit;
     s32 m_rem = utc % 600;
     if (m_rem < 0) m_rem += 600;
     if (m_key != (utc - m_rem) / 600) {
-        m_age = moon_age(utc - m_rem, &m_frac);
+        float frac;
+        m_age = moon_age(utc - m_rem, &frac);
+        phase = (int)(frac * 1000.0f);
+        if (phase > 999) phase = 999;
+        lit = moon_illum_pct(frac);
         m_key = (utc - m_rem) / 600;
     }
-    float frac = m_frac;
     a->moon_age = m_age + (float)m_rem / 86400.0f;
-    a->moon_q = (int)(frac * 1000.0f);
-    if (a->moon_q > 999) a->moon_q = 999;
-    a->illum = moon_illum_pct(frac);
+    a->moon_q = phase;
+    a->illum = lit;
     a->tide = tide;
 }

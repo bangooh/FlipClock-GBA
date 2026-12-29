@@ -27,8 +27,12 @@ typedef struct {
 } MapInfo;
 
 void draw_map(u8 *page, const MapInfo *m);
-enum { PLACE_X = 76, PLACE_Y = 80, PLACE_RADIUS = 68 };
+enum { PLACE_X = 76, PLACE_Y = 80, PLACE_RADIUS = 68, ANALOG_BLACK = 16 };
 void analog_face(u8 *buf, const DateTime *local);
+IWRAM_DECL void analog_update(u8 *buf, u8 *page, const DateTime *local, int bp, int full);
+void analog_page(u8 *page, const AstroInfo *a, int frame, int bp, int full, int minute, int lunar);
+/* The caller must reset both page histories after any other use of scr/VRAM. */
+void draw_place_page(u8 *page, const AstroInfo *a, int frame, int bp, int analog, int reset);
 void palette_analog(u16 *pal);
 void draw_analog(u8 *page, const AstroInfo *a, int frame);
 void globe_begin(const AstroInfo *a, s32 utc, int vframe);

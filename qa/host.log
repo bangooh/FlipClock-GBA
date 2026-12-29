@@ -1,0 +1,32 @@
+PASS: entrypoint; timer run/pause/expiry; stopwatch run/split/pause/max; RTC fallback; legacy SRAM; unchanged SRAM over 70-second running intervals.
+PASS: flip clock: 210 paired even/odd frames, scrolls
+PASS: moon and tide: 210 paired even/odd frames, scrolls
+PASS: home options: 210 paired even/odd frames, scrolls
+PASS: saved cities: 210 paired even/odd frames, fits
+PASS: search results: 210 paired even/odd frames, fits
+PASS: short clock: 210 paired even/odd frames, fits
+PASS: timer cards: 210 paired even/odd frames, fits
+PUERTO ESCONDIDO (132 px), 12 phases, mismatches=0, stale name pixels during turn=0
+PASS all 60 seconds, 629 places, 12/24-hour modes with DST and alarm
+card: 1000 faces and 40 stopwatch writes match the original masks
+PASS 43,200 alternating-page ticks with identical dial and unchanged labels
+Partial VRAM writes per tick in bytes: average 2031.72, peak 3112
+PASS 4,096 jumps with intermittent full refreshes and arbitrary page order
+PASS read-only 12-hour PM, noon and midnight, missing status, invalid BCD and zero port
+RTC GPIO PASS: serial order, calendar, PM, write/readback, rollover, retry, cold boot, power flag, IME, disconnect and recovery
+PASS clock: midnight, 1 h stale, recovery, read error, backward protection, inconsistent reads, forward sync, failed set, boot retry, counter wrap
+PASS calibration: stable reads, 100-year span, invalid range, rewind, delayed attachment, repeated polls, recovery, reset, clear
+PASS blank 0xff, both 1 Mbit IDs (09c2/1362), simulated 1b32 to 1362 detection, bank reuse
+PASS 526 power-cut boundaries after 0 prior saves, including a new save after recovery
+PASS 526 power-cut boundaries after 1 prior saves, including a new save after recovery
+PASS 526 power-cut boundaries after 7 prior saves, including a new save after recovery
+PASS 527 power-cut boundaries after 14 prior saves, including a new save after recovery
+PASS 527 power-cut boundaries after 15 prior saves, including a new save after recovery
+TOTAL 2632 write/erase boundaries
+PASS 500 saves and restarts, unchanged-state deduplication
+PASS 525 single-byte corruptions, fallback, rewrite and restart
+PASS failed readback rejected
+PASS sequence rollover
+PASS aliased bank switch before erase preserves latest commit
+PASS unknown slots, mixed foreign data, false partial header, tail and non-erased zero data protected
+PASS 5 unsupported chip responses prevented all program/erase operations

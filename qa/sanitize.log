@@ -1,0 +1,10 @@
+P2 15->17 writes 24 B
+P2 58->00 writes 424 B
+PASS info
+P4 scrolling writes 1296 B, scrolling=1
+PASS moon
+PASS analog
+PASS places
+PASS edges
+PASS lunar
+PASS cards
